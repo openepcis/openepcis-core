@@ -21,7 +21,10 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.Map;
 
-/** Every event belongs to whoever captured it. */
+/**
+ * Every event belongs to whoever captured it: the Community Edition default. The OpenEPCIS
+ * Business Edition replaces it with owner attribution from the master data.
+ */
 @DefaultBean
 @ApplicationScoped
 public class CapturerAttribution implements EventAttribution {
