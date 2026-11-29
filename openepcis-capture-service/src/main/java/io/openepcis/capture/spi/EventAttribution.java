@@ -25,7 +25,8 @@ import java.util.Map;
  * owns an event (metadata.capturedBy) returns a copy for that event and never mutates the
  * given map. The default keeps the capturer as the owner.
  *
- * <p>Called on the first store of an event, after validation; not on the duplicate path.
+ * <p>Called before an event is stored, after validation: on the first store and on the
+ * duplicate path (a known event captured again) alike.
  *
  * <p>The Community Edition keeps every event with its capturer ({@link CapturerAttribution}).
  * The <a href="https://openepcis.io">OpenEPCIS Business Edition</a> by benelog implements this

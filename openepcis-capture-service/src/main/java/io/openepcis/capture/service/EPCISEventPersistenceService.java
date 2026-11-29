@@ -136,11 +136,24 @@ public class EPCISEventPersistenceService {
                       Boolean.TRUE.equals(metadata.get(CommonConstants.IS_DUPLICATE));
 
                   if (isDuplicate) {
-                    try {
+                    {
+                      // the duplicate is attributed like a first store (EventAttribution)
                       saveOrUpdateUniResponse =
-                          queryRepository
-                              .updateEventMetaData(
-                                  eventNode.get(Constants.HASH).asText(), metadata, captureID)
+                          eventAttribution
+                              .attribute(epcisEvent, metadata)
+                              .chain(
+                                  owned -> {
+                                    try {
+                                      return queryRepository.updateEventMetaData(
+                                          eventNode.get(Constants.HASH).asText(), owned, captureID);
+                                    } catch (IOException e) {
+                                      return Uni.createFrom()
+                                          .failure(
+                                              new PersistenceException(
+                                                  "Exception occurred while updating old event metadata in persist",
+                                                  e));
+                                    }
+                                  })
                               .chain(
                                   updated -> {
                                     if (Boolean.TRUE.equals(updated)) {
@@ -167,9 +180,6 @@ public class EPCISEventPersistenceService {
                                                     List.of(contextAsMap),
                                                     isBareEvent));
                                   });
-                    } catch (IOException e) {
-                      throw new PersistenceException(
-                          "Exception occurred while updating old event metadata in persist", e);
                     }
                   } else if (!CollectionUtils.isEmpty(invalidEventsInfo)) {
                     // If invalidEventInfo is not empty (due to userExtension extraction or other
