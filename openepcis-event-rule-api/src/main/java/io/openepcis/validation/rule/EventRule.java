@@ -41,8 +41,8 @@ import java.util.Set;
  * search: a search does not see what was written a moment ago.
  *
  * <p>The <a href="https://openepcis.io">OpenEPCIS Business Edition</a> by benelog ships further
- * rules on this interface: GS1 Company Prefix and licence checks, master-data consistency,
- * NFC carrier possession and product-share contributions.
+ * rules on this interface, for example: an instance is commissioned once, a lot belongs to the
+ * tenant that commissioned it, an instance is commissioned before it is used.
  */
 public interface EventRule {
 

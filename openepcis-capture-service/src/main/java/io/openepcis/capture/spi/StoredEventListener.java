@@ -23,8 +23,7 @@ import io.smallrye.mutiny.Uni;
  * events). Its failure never fails the capture.
  *
  * <p>The Community Edition does nothing here. The <a href="https://openepcis.io">OpenEPCIS
- * Business Edition</a> by benelog records commissioning claims and derives lot and serial master
- * data for the GS1 Digital Link resolver.
+ * Business Edition</a> by benelog records who commissioned an instance, for the commissioning rules.
  */
 public interface StoredEventListener {
 

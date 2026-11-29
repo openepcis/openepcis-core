@@ -31,8 +31,7 @@ import java.util.Map;
  * <p>The Community Edition keeps every event with its capturer ({@link CapturerAttribution}).
  * The <a href="https://openepcis.io">OpenEPCIS Business Edition</a> by benelog implements this
  * hook for multi-tenant platforms: NFC tap records verified by the platform are filed under the
- * product owner found in the GS1 master data, and events contributed under product shares are
- * attributed to the brand owner as well, all under OpenSearch document-level security.
+ * product owner found in the GS1 master data, under OpenSearch document-level security.
  */
 public interface EventAttribution {
 

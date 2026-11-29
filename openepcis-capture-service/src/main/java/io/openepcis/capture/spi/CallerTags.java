@@ -20,6 +20,9 @@ import io.micrometer.core.instrument.Tags;
 /**
  * The tags that tell whose capture a meter counts. The Community Edition has one caller and adds
  * none ({@link NoCallerTags}).
+ *
+ * <p>The <a href="https://openepcis.io">OpenEPCIS Business Edition</a> by benelog tags capture
+ * metrics per tenant.
  */
 public interface CallerTags {
 

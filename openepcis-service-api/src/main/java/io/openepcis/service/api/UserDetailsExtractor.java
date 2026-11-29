@@ -12,6 +12,9 @@
  *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *     See the License for the specific language governing permissions and
  *     limitations under the License.
+ *
+ * <p>The <a href="https://openepcis.io">OpenEPCIS Business Edition</a> by benelog reads tenant and
+ * user from OpenID Connect tokens and tenant hosts for multi-tenant platforms.
  */
 package io.openepcis.service.api;
 

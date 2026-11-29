@@ -22,6 +22,10 @@ import java.util.Optional;
  * Whether a webhook subscription may deliver to a destination. Asked when the subscription is
  * made and again right before each delivery. The Community Edition delivers to any destination
  * ({@link AnyWebhookDestination}).
+ *
+ * <p>The <a href="https://openepcis.io">OpenEPCIS Business Edition</a> by benelog refuses webhook
+ * destinations inside the server's network (loopback, private, link-local addresses), at
+ * subscription time and again before each delivery.
  */
 public interface WebhookDestinationPolicy {
 

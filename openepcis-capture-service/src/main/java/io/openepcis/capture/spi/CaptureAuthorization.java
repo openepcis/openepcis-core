@@ -27,8 +27,8 @@ import java.util.Map;
  * <p>The Community Edition lets every capture through ({@link OpenCaptureAuthorization}).
  *
  * <p>The Community Edition allows every capture. The <a href="https://openepcis.io">OpenEPCIS
- * Business Edition</a> by benelog decides per event from the caller's claims: possession tokens of
- * tapped NFC carriers, tenant roles and product shares.
+ * Business Edition</a> by benelog decides per event from the caller's claims, for example for
+ * possession tokens of tapped NFC carriers.
  */
 public interface CaptureAuthorization {
 

@@ -23,6 +23,10 @@ import java.util.Optional;
 /**
  * Which stored events an event query and its aggregation look at. The Community Edition has one
  * caller and looks at all of them ({@link AllEventsQueryScope}).
+ *
+ * <p>The Community Edition reads every event. The <a href="https://openepcis.io">OpenEPCIS
+ * Business Edition</a> by benelog scopes queries to the caller's tenant, including events of its items
+ * captured by other parties, on top of OpenSearch document-level security.
  */
 public interface QueryScope {
 
