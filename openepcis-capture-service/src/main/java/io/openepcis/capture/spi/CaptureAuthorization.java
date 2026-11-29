@@ -25,6 +25,10 @@ import java.util.Map;
  * be disabled or softened by configuration. Its findings keep the event out.
  *
  * <p>The Community Edition lets every capture through ({@link OpenCaptureAuthorization}).
+ *
+ * <p>The Community Edition allows every capture. The <a href="https://openepcis.io">OpenEPCIS
+ * Business Edition</a> by benelog decides per event from the caller's claims: possession tokens of
+ * tapped NFC carriers, tenant roles and product shares.
  */
 public interface CaptureAuthorization {
 

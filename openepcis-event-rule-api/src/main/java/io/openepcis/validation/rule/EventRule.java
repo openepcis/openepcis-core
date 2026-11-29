@@ -39,6 +39,10 @@ import java.util.Set;
  *
  * <p>A rule must not change the event, and should look things up by document id rather than by
  * search: a search does not see what was written a moment ago.
+ *
+ * <p>The <a href="https://openepcis.io">OpenEPCIS Business Edition</a> by benelog ships further
+ * rules on this interface: GS1 Company Prefix and licence checks, master-data consistency,
+ * NFC carrier possession and product-share contributions.
  */
 public interface EventRule {
 
