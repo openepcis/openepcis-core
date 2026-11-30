@@ -211,46 +211,45 @@ public class EventConvertor {
   }
 
   public static String getExpandedPathForUserExtension(final List<Object> context, String path) {
-    final JSONObject jsonContext = JSONUtil.asJSONObject(convertContextToMap(context));
-    final JSONObject defaultContext = JSONUtil.asJSONObject(EPCIS_DEFAULT_NAMESPACES);
-    final String[] arr = StringUtils.substringsBetween(path, ".", ":");
-
-    if (arr != null) {
-      for (String a : arr) {
-        if (a.contains(".")) {
-          a = a.substring(a.indexOf(".") + 1);
-        }
-
-        // Get the namespace from user-defined or default context based on it form the path
-        final String namespace = jsonContext.optString(a, defaultContext.optString(a));
-        if (!StringUtils.isBlank(namespace)) {
-          path = path.replace(a + ":", namespace.endsWith("/") ? namespace : namespace + "/");
-        } else {
-          throw new CaptureValidationException(
-              ExceptionMessages.EXPANDED_JSONLD_DOCUMENT_DOESN_T_CONTAIN_VALID_NAMESPACE);
-        }
-      }
-    }
-    return path;
+    final Map<String, Object> declared = convertContextToMap(context);
+    return expandPath(
+        path,
+        prefix -> {
+          final Object namespace =
+              declared.containsKey(prefix) ? declared.get(prefix) : EPCIS_DEFAULT_NAMESPACES.get(prefix);
+          return namespace == null ? null : namespace.toString();
+        });
   }
 
   public static String getExpandedPathForUserExtension(
       final Map<String, Object> context, String path) {
-    final String[] arr = StringUtils.substringsBetween(path, ".", ":");
-    for (String a : arr) {
-      if (context.containsKey(a)) {
-        if (context.get(a).toString().endsWith("/")) {
-          path = path.replace(a + ":", context.get(a).toString());
-        } else {
-          path = path.replace(a + ":", context.get(a).toString().concat("/"));
-        }
+    return expandPath(
+        path, prefix -> context.containsKey(prefix) ? String.valueOf(context.get(prefix)) : null);
+  }
 
-      } else {
+  /**
+   * Expand every {@code prefix:name} segment of a stored extension path on its own: {@code
+   * .ex:a} becomes {@code .<ns>/a}, {@code ilmd.ex:a.ey:b} becomes {@code ilmd.<nsX>/a.<nsY>/b}.
+   * Segments without a prefix (the area, {@code ilmd}, {@code readPoint}, ...) stay as they are.
+   * The first segment of a nested path used to stay unexpanded when its prefix differed from the
+   * later ones, so the query, which expands each segment, could not find it.
+   */
+  static String expandPath(final String path, final java.util.function.Function<String, String> namespaces) {
+    final String[] segments = path.split("\\.", -1);
+    for (int i = 0; i < segments.length; i++) {
+      final int colon = segments[i].indexOf(':');
+      if (colon <= 0) {
+        continue;
+      }
+      final String namespace = namespaces.apply(segments[i].substring(0, colon));
+      if (StringUtils.isBlank(namespace)) {
         throw new CaptureValidationException(
             ExceptionMessages.EXPANDED_JSONLD_DOCUMENT_DOESN_T_CONTAIN_VALID_NAMESPACE);
       }
+      final String localName = segments[i].substring(colon + 1);
+      segments[i] = namespace.endsWith("/") ? namespace + localName : namespace + "/" + localName;
     }
-    return path;
+    return String.join(".", segments);
   }
 
   public static void mapUserExtensionToDataType(

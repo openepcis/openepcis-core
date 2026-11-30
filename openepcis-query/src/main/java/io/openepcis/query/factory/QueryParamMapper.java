@@ -44,6 +44,7 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
   private final boolean shouldAllowSingleValues;
   private Object context;
   private final Optional<Map<String, Object>> gs1Extensions;
+  private Function<String, Optional<String>> registeredNamespaces = prefix -> Optional.empty();
   private final Set<QueryParamName> epcOrientedQueryParams = Set.of(QueryParamName.EPC, QueryParamName.EQ_readPoint, QueryParamName.EQ_bizLocation, QueryParamName.MATCH_epc, QueryParamName.MATCH_inputEPC, QueryParamName.MATCH_outputEPC, QueryParamName.MATCH_anyEPC, QueryParamName.EQ_deviceID, QueryParamName.MATCH_parentID);
   private final Set<QueryParamName> classLevelEpcOrientedQueryParams = Set.of(QueryParamName.EPC, QueryParamName.MATCH_epcClass, QueryParamName.MATCH_inputEPCClass, QueryParamName.MATCH_outputEPCClass, QueryParamName.MATCH_anyEPCClass);
   private final Set<QueryParamName> epcOrientedStandardVocabQueryParams = Set.of(QueryParamName.EQ_bizStep, QueryParamName.EQ_errorReason, QueryParamName.EQ_disposition, QueryParamName.EQ_persistentDisposition_set, QueryParamName.EQ_persistentDisposition_unset);
@@ -61,6 +62,15 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
     this.unitConverter = unitConverter;
     this.context = context;
     this.gs1Extensions = gs1Extesnions;
+  }
+
+  /**
+   * Resolve a prefix that the request does not declare from the extensions the server has
+   * registered (default prefix to namespace). Declarations in the request always win.
+   */
+  public QueryParamMapper withRegisteredNamespaces(final Function<String, Optional<String>> lookup) {
+    this.registeredNamespaces = lookup == null ? prefix -> Optional.empty() : lookup;
+    return this;
   }
 
   /**
@@ -111,7 +121,7 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
     if (paramName.isUserExtension()) {
       if (paramName.getQueryType().equals(EpcisQueryType.SIMPLE_EVENT_QUERY)) {
         final Object v = value;
-        value = getFullyQualifiedPathOfCUIRE(paramName.name(), entry.getKey()).stream().collect(Collectors.toMap(s -> s, s -> v));
+        value = getFullyQualifiedPathOfCUIRE(paramName, entry.getKey()).stream().collect(Collectors.toMap(s -> s, s -> v));
       } else {
         value = Map.of(entry.getKey().substring(entry.getKey().lastIndexOf("_") + 1), value);
       }
@@ -263,45 +273,108 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
   }
 
   /**
-   * algorithm to extract path
+   * The stored paths an extension-field parameter matches, built the way capture stores them.
    *
-   * <p>assume paramKey = EQ_example:myField namespaceAlias = example fieldName = myField
-   *
-   * @param paramKey
-   * @return
+   * <p>The parameter names the field as CURIEs, {@code EQ_benetag:uid}, or as a dotted path of
+   * CURIEs, {@code EQ_ex:a.ex:b}, for a field nested in a top-level extension. Each prefix is
+   * expanded on its own (see {@link #namespaceOf}). Where the parameter matches on a stored
+   * {@code path} (the top-level families EQ_/GT_/GE_/LT_/LE_/EXISTS_fieldname and their ILMD,
+   * readPoint and bizLocation counterparts), the result is that path verbatim: capture writes a
+   * top-level event extension as {@code ".<iri>"}, a field nested in one as
+   * {@code "<iriA>.<iriB>"}, and inside an area as {@code "ilmd.<iri>"} or
+   * {@code "ilmd.<iriA>.<iriB>"}. The families that match on {@code expandedKey} get the
+   * expanded name of the field.
    */
-  private List<String> getFullyQualifiedPathOfCUIRE(String paramName, String paramKey) {
-    final String namespaceAlias = paramKey.substring(paramName.lastIndexOf("_") + 1, paramKey.indexOf(":"));
-    if (!EPCIS.EPCIS_DEFAULT_NAMESPACES.keySet().contains(namespaceAlias) && gs1Extensions.isEmpty() && ((null == context) || List.class.isAssignableFrom(context.getClass()) && !((List<Map<?, ?>>) context).stream().anyMatch(m -> m.containsKey(namespaceAlias)) || Map.class.isAssignableFrom(context.getClass()) && !((Map) context).containsKey(namespaceAlias))) {
-      log.info(ExceptionMessages.NAMESPACE_MISSING_FOR_USER_EXTENSIONS);
-      throw new QueryParameterException(ExceptionMessages.NAMESPACE_MISSING_FOR_USER_EXTENSIONS);
+  private List<String> getFullyQualifiedPathOfCUIRE(final QueryParamName paramName, final String paramKey) {
+    final String curies = paramKey.substring(paramName.name().lastIndexOf('_') + 1);
+    final List<String> iris = new ArrayList<>();
+    for (final String curie : curies.split("\\.")) {
+      final int colon = curie.indexOf(':');
+      if (colon <= 0 || colon == curie.length() - 1) {
+        throw new QueryParameterException(String.format("%s: '%s' is not a prefixed field name (prefix:name)", paramKey, curie));
+      }
+      iris.add(expand(namespaceOf(curie.substring(0, colon), paramKey), curie.substring(colon + 1)));
     }
-    if (gs1Extensions.isPresent() && !gs1Extensions.get().containsKey(namespaceAlias)) {
-      gs1Extensions.get().put(namespaceAlias, EPCIS.EPCIS_DEFAULT_NAMESPACES.get(namespaceAlias));
+    final Optional<String> area = storedPathArea(paramName);
+    if (area.isPresent()) {
+      final String joined = String.join(".", iris);
+      if (area.get().isEmpty()) {
+        return List.of(iris.size() == 1 ? "." + joined : joined);
+      }
+      return List.of(area.get() + joined);
     }
-    final Map<String, Object> contextMap = context == null ? gs1Extensions.orElse(EPCIS.EPCIS_DEFAULT_NAMESPACES) : Map.class.isAssignableFrom(context.getClass()) ? (Map) context : List.class.isAssignableFrom(context.getClass()) ? ((List<Map<String, String>>) context).stream().flatMap(s -> s.entrySet().stream()).collect(Collectors.toMap(e -> e.getKey(), e -> e.getValue())) : gs1Extensions.orElse(EPCIS.EPCIS_DEFAULT_NAMESPACES);
-    if (!paramKey.contains("_INNER_")) {
-      final String[] fields = paramKey.substring(paramName.lastIndexOf("_") + 1).split("\\.");
-      final List<String> pathField = new ArrayList<String>();
-      for (String field : fields) {
-        final String fieldName = field.substring(field.indexOf(":") + 1);
-        if (contextMap.get(namespaceAlias).toString().endsWith("/")) {
-          pathField.add(contextMap.get(namespaceAlias).toString().concat(fieldName));
-        } else {
-          pathField.add(contextMap.get(namespaceAlias).toString().concat("/").concat(fieldName));
+    if (iris.size() >= 2) {
+      return List.of(iris.get(iris.size() - 1), String.join(".", iris));
+    }
+    return List.of(iris.get(0));
+  }
+
+  /**
+   * The area in front of a stored path ({@code ""}, {@code "ilmd."}, {@code "readPoint."}, ...)
+   * when the parameter matches on a stored {@code path}; empty when it matches on
+   * {@code expandedKey}.
+   */
+  static Optional<String> storedPathArea(final QueryParamName paramName) {
+    if (paramName.getKeys() == null) {
+      return Optional.empty();
+    }
+    for (final String key : paramName.getKeys().keySet()) {
+      for (final String suffix : List.of("innerUserExtensions.path", "userExtensions.path")) {
+        if (key.endsWith(suffix)) {
+          return Optional.of(key.substring(0, key.length() - suffix.length()));
         }
       }
-      if (pathField.size() >= 2) {
-        return List.of(pathField.get(pathField.size() - 1), String.join(".", pathField));
-      }
-      return List.of(String.join(".", pathField));
     }
-    final String fieldName = paramKey.substring(paramKey.indexOf(":") + 1);
-    if (contextMap.get(namespaceAlias).toString().endsWith("/")) {
-      return List.of(contextMap.get(namespaceAlias).toString().concat(fieldName));
-    } else {
-      return List.of(contextMap.get(namespaceAlias).toString().concat("/").concat(fieldName));
+    return Optional.empty();
+  }
+
+  /** Namespace and local name joined as capture joins them (EventConvertor.getExpandedKeyForUserExtension). */
+  private static String expand(final String namespace, final String localName) {
+    return namespace.endsWith("/") ? namespace + localName : namespace + "/" + localName;
+  }
+
+  /**
+   * The namespace of a prefix used in an extension-field parameter.
+   *
+   * <p>EPCIS 2.0 (section 12.8, query body syntax) lets the client declare it in the
+   * {@code GS1-Extensions} header or in {@code @context}; those come first, the header over
+   * {@code @context}. Then the prefixes of the standard EPCIS context. Last the extensions this
+   * server has registered, by their default prefix, so a query on a registered extension works
+   * without a declaration; a declaration always wins over the registry. A prefix found nowhere is
+   * the client's mistake and answered as a QueryParameterException (400), never a 500.
+   */
+  String namespaceOf(final String prefix, final String paramKey) {
+    final Object declared = declaredNamespaces().get(prefix);
+    if (declared instanceof String ns && !ns.isBlank()) {
+      return ns.trim();
     }
+    final Object standard = EPCIS.EPCIS_DEFAULT_NAMESPACES.get(prefix);
+    if (standard != null && !standard.toString().isBlank()) {
+      return standard.toString();
+    }
+    return registeredNamespaces
+        .apply(prefix)
+        .filter(ns -> !ns.isBlank())
+        .orElseThrow(() -> {
+          log.info("{}: prefix '{}' declared neither in GS1-Extensions nor @context nor registered", paramKey, prefix);
+          return new QueryParameterException(String.format(
+              "%s: the prefix '%s' is not declared. Declare it in the GS1-Extensions header (%s=<namespace>) or in @context.",
+              paramKey, prefix, prefix));
+        });
+  }
+
+  /** Prefix to namespace as the request declares them: {@code @context} first, the header over it. */
+  private Map<String, Object> declaredNamespaces() {
+    final Map<String, Object> declared = new HashMap<>();
+    if (context instanceof Map<?, ?> map) {
+      map.forEach((k, v) -> declared.put(String.valueOf(k), v));
+    } else if (context instanceof Collection<?> list) {
+      // a JSON-LD @context may mix the standard context URL (a string) with prefix maps
+      list.stream().filter(Map.class::isInstance).map(m -> (Map<?, ?>) m)
+          .forEach(m -> m.forEach((k, v) -> declared.put(String.valueOf(k), v)));
+    }
+    gs1Extensions.ifPresent(declared::putAll);
+    return declared;
   }
 
   static boolean isVoidExists(QueryParamName paramName) {
