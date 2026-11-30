@@ -20,9 +20,12 @@ import io.openepcis.query.data.QueryParam;
 import io.openepcis.query.factory.QueryParamMapper;
 import io.openepcis.query.util.UnitConverter;
 import io.openepcis.repository.Constants;
+import io.openepcis.service.api.ExtensionNamespaceRegistry;
 import io.openepcis.service.common.ContextBuilder;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +35,7 @@ import java.util.stream.Collectors;
 public class QueryParamUtil {
   private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(QueryParamUtil.class);
   private final UnitConverter unitConverter;
+  private final Instance<ExtensionNamespaceRegistry> registry;
 
   public Uni<List<QueryParam>> getListOfQueryParams(final Map<String, Object> params, Optional<String> gs1Extensions, String defaultGroup) {
     params.put(Constants.DEFAULT_GROUP, defaultGroup);
@@ -41,15 +45,24 @@ public class QueryParamUtil {
   public Uni<List<QueryParam>> getListOfQueryParams(Map<String, Object> params, boolean shouldAllowSingleValues, Optional<String> gs1Extensions) {
     return Uni.createFrom().emitter(emitter -> {
       try {
-        if (params.containsKey(CONTEXT) || gs1Extensions.isPresent()) emitter.complete(params.entrySet().stream().filter(k -> !k.getKey().equals(CONTEXT)).map(gs1Extensions.isPresent() ? new QueryParamMapper(shouldAllowSingleValues, unitConverter, params.get(CONTEXT), ContextBuilder.getGs1ExtensionAsMap(gs1Extensions)) : new QueryParamMapper(shouldAllowSingleValues, unitConverter, params.get(CONTEXT), Optional.empty())).collect(Collectors.toList()));
-         else emitter.complete(params.entrySet().stream().map(ContextBuilder.getGs1ExtensionAsMap(gs1Extensions).isPresent() ? new QueryParamMapper(shouldAllowSingleValues, unitConverter, ContextBuilder.getGs1ExtensionAsMap(gs1Extensions)) : new QueryParamMapper(shouldAllowSingleValues, unitConverter, Optional.empty())).collect(Collectors.toList()));
+        final Optional<Map<String, Object>> declared = ContextBuilder.getGs1ExtensionAsMap(gs1Extensions);
+        final QueryParamMapper mapper = new QueryParamMapper(shouldAllowSingleValues, unitConverter, params.get(CONTEXT), declared)
+            .withRegisteredNamespaces(this::registeredNamespace);
+        emitter.complete(params.entrySet().stream().filter(k -> !k.getKey().equals(CONTEXT)).map(mapper).collect(Collectors.toList()));
       } catch (RuntimeException e) {
         emitter.fail(e);
       }
     });
   }
 
-  public QueryParamUtil(UnitConverter unitConverter) {
-    this.unitConverter = unitConverter;
+  private Optional<String> registeredNamespace(final String prefix) {
+    return registry.isResolvable() ? registry.get().namespaceOf(prefix) : Optional.empty();
   }
+
+  @Inject
+  public QueryParamUtil(UnitConverter unitConverter, Instance<ExtensionNamespaceRegistry> registry) {
+    this.unitConverter = unitConverter;
+    this.registry = registry;
+  }
+
 }

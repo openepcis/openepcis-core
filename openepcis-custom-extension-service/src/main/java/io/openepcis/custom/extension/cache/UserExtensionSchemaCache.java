@@ -22,6 +22,7 @@ import io.openepcis.capture.context.StorageService;
 import io.openepcis.model.epcis.UserExtensionSchema;
 import io.openepcis.repository.api.UserExtensionRepository;
 import io.openepcis.service.util.JsonSchemaLoader;
+import io.openepcis.service.api.ExtensionNamespaceRegistry;
 import io.quarkus.runtime.Startup;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,12 +31,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 @ApplicationScoped
 @Startup
-public class UserExtensionSchemaCache {
+public class UserExtensionSchemaCache implements ExtensionNamespaceRegistry {
   private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(UserExtensionSchemaCache.class);
   // ToDo: Replace local cache with distributed cache
   private final Map<String, JsonSchema> namespaceVsSchema = new HashMap<>();
@@ -43,6 +45,8 @@ public class UserExtensionSchemaCache {
   private final StorageService storageService;
   private final ObjectMapper objectMapper;
   private final List<UserExtensionSchema> extensionSchema = new ArrayList<>();
+  /** Default prefix to namespace, rebuilt whenever the list above changes; read per query. */
+  private volatile Map<String, String> namespaceByPrefix = Map.of();
   @ConfigProperty(name = "openepcis.user-extension.bundle-defaults", defaultValue = "true")
   boolean bundleDefaults;
   /** Manifests of bundled schemas, in order: the first that names a namespace wins. */
@@ -72,6 +76,7 @@ public class UserExtensionSchemaCache {
       }
     });
     loadBundledSchemas();
+    indexPrefixes();
     log.info("Caching of user extension schema done");
   }
 
@@ -142,6 +147,32 @@ public class UserExtensionSchemaCache {
 
   public void updateSchema(String namespace, JsonSchema schema) {
     namespaceVsSchema.put(namespace, schema);
+  }
+
+  /**
+   * Operator-registered schemas come first in the list, so they win over a bundled schema with the
+   * same prefix; among bundled ones the first manifest entry wins, which is the current namespace.
+   * A query on data captured under another namespace declares that one in GS1-Extensions.
+   */
+  private void indexPrefixes() {
+    final Map<String, String> byPrefix = new HashMap<>();
+    for (final UserExtensionSchema schema : extensionSchema) {
+      final String prefix = schema.getDefaultPrefix();
+      if (StringUtils.isBlank(prefix) || StringUtils.isBlank(schema.getNamespace())) {
+        continue;
+      }
+      final String earlier = byPrefix.putIfAbsent(prefix, schema.getNamespace());
+      if (earlier != null && !earlier.equals(schema.getNamespace())) {
+        // the bundled manifests list the legacy ref.openepcis.io namespaces after the current ones
+        log.info("Extension prefix '{}' is registered for {} and {}; queries resolve it to {}", prefix, earlier, schema.getNamespace(), earlier);
+      }
+    }
+    namespaceByPrefix = Map.copyOf(byPrefix);
+  }
+
+  @Override
+  public Optional<String> namespaceOf(final String prefix) {
+    return prefix == null ? Optional.empty() : Optional.ofNullable(namespaceByPrefix.get(prefix));
   }
 
   public List<UserExtensionSchema> getUserExtensionSchema() {
