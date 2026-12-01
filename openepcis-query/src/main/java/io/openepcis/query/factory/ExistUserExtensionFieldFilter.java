@@ -19,6 +19,11 @@ import io.openepcis.query.builder.QueryBuilder;
 import io.openepcis.query.data.QueryParam;
 import java.util.Map;
 
+/**
+ * EXISTS_ on an extension field. The values are the field's stored paths exactly as capture
+ * writes them (see {@link QueryParamMapper}), matched on each nested area the parameter names;
+ * the query value itself is ignored, as EPCIS 2.0 section 8.2.7.1 types it Void.
+ */
 public class ExistUserExtensionFieldFilter extends AbstractFilter {
 
   public ExistUserExtensionFieldFilter(QueryParam key) {
@@ -41,8 +46,7 @@ public class ExistUserExtensionFieldFilter extends AbstractFilter {
                         new QueryBuilder()
                             .addBoolQuery()
                             .addFilterClause(
-                                new QueryBuilder()
-                                    .addTermQuery(key, (path.endsWith(".") ? "." : "") + field));
+                                new QueryBuilder().addTermQuery(key, field));
                     shouldQueryBuilder.addShouldClause(filterBoolQuery);
                   });
 

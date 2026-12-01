@@ -77,6 +77,8 @@ public class EPCISEventPersistenceService {
 
   @Inject io.openepcis.capture.spi.StoredEventListener storedEventListener;
 
+  @Inject io.openepcis.capture.spi.EventAttribution eventAttribution;
+
   public EPCISEventPersistenceService(
       final EventRepository reactiveRepository,
       final QueryRepository queryRepository,
@@ -134,11 +136,24 @@ public class EPCISEventPersistenceService {
                       Boolean.TRUE.equals(metadata.get(CommonConstants.IS_DUPLICATE));
 
                   if (isDuplicate) {
-                    try {
+                    {
+                      // the duplicate is attributed like a first store (EventAttribution)
                       saveOrUpdateUniResponse =
-                          queryRepository
-                              .updateEventMetaData(
-                                  eventNode.get(Constants.HASH).asText(), metadata, captureID)
+                          eventAttribution
+                              .attribute(epcisEvent, metadata)
+                              .chain(
+                                  owned -> {
+                                    try {
+                                      return queryRepository.updateEventMetaData(
+                                          eventNode.get(Constants.HASH).asText(), owned, captureID);
+                                    } catch (IOException e) {
+                                      return Uni.createFrom()
+                                          .failure(
+                                              new PersistenceException(
+                                                  "Exception occurred while updating old event metadata in persist",
+                                                  e));
+                                    }
+                                  })
                               .chain(
                                   updated -> {
                                     if (Boolean.TRUE.equals(updated)) {
@@ -150,20 +165,21 @@ public class EPCISEventPersistenceService {
                                         "Event {} found by its hash during validation is gone, storing it",
                                         epcisEvent.getEventID());
                                     metadata.remove(io.openepcis.repository.Constants.IS_REPLAY);
-                                    return reactiveRepository.bulkSaveOrUpdate(
-                                        List.of(epcisEvent),
-                                        invalidEventsInfo,
-                                        isProceed,
-                                        captureID,
-                                        ZonedDateTime.now(),
-                                        metadata,
-                                        defaultGroup,
-                                        List.of(contextAsMap),
-                                        isBareEvent);
+                                    return eventAttribution
+                                        .attribute(epcisEvent, metadata)
+                                        .chain(
+                                            owned ->
+                                                reactiveRepository.bulkSaveOrUpdate(
+                                                    List.of(epcisEvent),
+                                                    invalidEventsInfo,
+                                                    isProceed,
+                                                    captureID,
+                                                    ZonedDateTime.now(),
+                                                    owned,
+                                                    defaultGroup,
+                                                    List.of(contextAsMap),
+                                                    isBareEvent));
                                   });
-                    } catch (IOException e) {
-                      throw new PersistenceException(
-                          "Exception occurred while updating old event metadata in persist", e);
                     }
                   } else if (!CollectionUtils.isEmpty(invalidEventsInfo)) {
                     // If invalidEventInfo is not empty (due to userExtension extraction or other
@@ -179,17 +195,22 @@ public class EPCISEventPersistenceService {
                   } else {
                     // If invalidEventsInfo does not contain any information then only save the
                     // events
+                    // the owner of this one event may differ from the capturer's (EventAttribution)
                     saveOrUpdateUniResponse =
-                        reactiveRepository.bulkSaveOrUpdate(
-                            List.of(epcisEvent),
-                            invalidEventsInfo,
-                            isProceed,
-                            captureID,
-                            ZonedDateTime.now(),
-                            metadata,
-                            defaultGroup,
-                            List.of(contextAsMap),
-                            isBareEvent);
+                        eventAttribution
+                            .attribute(epcisEvent, metadata)
+                            .chain(
+                                owned ->
+                                    reactiveRepository.bulkSaveOrUpdate(
+                                        List.of(epcisEvent),
+                                        invalidEventsInfo,
+                                        isProceed,
+                                        captureID,
+                                        ZonedDateTime.now(),
+                                        owned,
+                                        defaultGroup,
+                                        List.of(contextAsMap),
+                                        isBareEvent));
                   }
 
                   return saveOrUpdateUniResponse

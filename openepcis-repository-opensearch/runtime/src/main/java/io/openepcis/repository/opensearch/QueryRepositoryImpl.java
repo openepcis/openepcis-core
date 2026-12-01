@@ -978,13 +978,22 @@ public class QueryRepositoryImpl implements QueryRepository {
                         // no capturer to add: the content is stored, that is all there is to say
                         return Uni.createFrom().item(true);
                     }
+                    final java.time.OffsetDateTime now = ZonedDateTime.now().toOffsetDateTime();
                     capturedByES.setCaptureID(captureId);
-                    capturedByES.setTimestamp(ZonedDateTime.now().toOffsetDateTime());
+                    capturedByES.setTimestamp(now);
                     if (epcisEventES.getMetadata() == null) {
                         epcisEventES.setMetadata(new MetadataES());
                     }
-                    epcisEventES.getMetadata().setCapturedBy(epcisEventES.getMetadata().getCapturedBy() == null ? new ArrayList<>() : new ArrayList<>(epcisEventES.getMetadata().getCapturedBy()));
-                    epcisEventES.getMetadata().getCapturedBy().add(capturedByES);
+                    final List<CapturedByES> capturedBy = epcisEventES.getMetadata().getCapturedBy() == null ? new ArrayList<>() : new ArrayList<>(epcisEventES.getMetadata().getCapturedBy());
+                    capturedBy.add(capturedByES);
+                    // the groups this capture also files the event under (alsoCapturedFor: an owner, a
+                    // brand owner of a share) count on the duplicate path as on the first store
+                    for (final CapturedByES also : MetadataES.fromMetadata(metadata, captureId, now).getCapturedBy()) {
+                        if (also.getDefaultGroup() != null && capturedBy.stream().noneMatch(c -> also.getDefaultGroup().equalsIgnoreCase(c.getDefaultGroup()))) {
+                            capturedBy.add(also);
+                        }
+                    }
+                    epcisEventES.getMetadata().setCapturedBy(capturedBy);
                     final UpdateRequest<EPCISEventES, EPCISEventES> updateRequest = new UpdateRequest.Builder<EPCISEventES, EPCISEventES>().index(indexName).id(documentId).doc(epcisEventES).build();
                     try {
                         return Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().update(updateRequest, EPCISEventES.class)).map(updateResponse -> updateResponse.result() == Result.Updated);

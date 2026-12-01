@@ -166,6 +166,12 @@
             <groupId>io.openepcis</groupId>
             <artifactId>openepcis-service-api</artifactId>
         </dependency>
+        <!-- ExtensionFieldQueryTest stores extension fields the way capture extracts them -->
+        <dependency>
+            <groupId>io.openepcis</groupId>
+            <artifactId>openepcis-service-util</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>
