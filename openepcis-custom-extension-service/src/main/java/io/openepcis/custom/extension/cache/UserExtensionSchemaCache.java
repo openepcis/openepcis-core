@@ -68,7 +68,14 @@ public class UserExtensionSchemaCache {
         }
         extensionSchema.add(userExtensionSchema);
       } catch (Exception e) {
-        log.error(e.getMessage());
+        // One unreadable schema, such as an index entry whose S3 object is gone, must not hide
+        // which namespace it is; the other schemas still load.
+        log.warn(
+            "User extension schema for {} not loaded from {}: {}",
+            userExtensionSchema.getNamespace(),
+            StringUtils.firstNonBlank(
+                userExtensionSchema.getJsonSchemaS3Key(), userExtensionSchema.getJsonSchemaUrl()),
+            e.getMessage());
       }
     });
     loadBundledSchemas();
