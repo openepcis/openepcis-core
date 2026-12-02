@@ -50,6 +50,12 @@ public interface CaptureEventService {
 
   Uni<CaptureContext> captureDocument(InputStream in, CaptureContext captureContext);
 
+  /**
+   * Captures a document that arrives as a stream of bytes, typically the HTTP body as Vert.x
+   * delivers it, without a thread waiting for the next piece.
+   */
+  Uni<CaptureContext> captureDocument(Multi<ByteBuffer> body, CaptureContext captureContext);
+
   Uni<EPCISEvent> captureSingleEvent(String epcisDocument, CaptureContext captureContext);
 
   Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(InputStream captureString)

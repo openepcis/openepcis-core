@@ -64,7 +64,7 @@ public class CaptureEventServiceTestDisabled {
     final CaptureContext ctx =
         captureContextFactory.createContext(
             "rollback", Optional.empty(), StringUtils.EMPTY, "test");
-    Assertions.assertThrows(CaptureValidationException.class,() -> captureEventService.captureDocument(null, ctx));
+    Assertions.assertThrows(CaptureValidationException.class,() -> captureEventService.captureDocument((java.io.InputStream) null, ctx));
   }
 
   @BeforeEach
