@@ -26,6 +26,7 @@ import io.openepcis.model.epcis.EPCISEvent;
 import io.openepcis.model.epcis.constants.CommonConstants;
 import io.openepcis.reactive.publisher.ObjectNodePublisher;
 import io.openepcis.service.util.Constants;
+import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -33,6 +34,7 @@ import jakarta.inject.Inject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
@@ -95,6 +97,21 @@ public class CaptureXMLVersion12EventService extends CaptureJSONEventService {
   @Override
   public Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(InputStream epcisDocument) throws IOException {
     return super.validateCaptureDocument(getEPCISDocumentASJson(epcisDocument));
+  }
+
+  /**
+   * The XML converter reads a whole stream, so the body is collected without blocking and
+   * converted on a worker, never on the event loop that delivers it.
+   */
+  @Override
+  public Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(Multi<ByteBuffer> body) {
+    return collectBytes(body).emitOn(managedExecutor).chain(bytes -> {
+      try {
+        return validateCaptureDocument(new ByteArrayInputStream(bytes));
+      } catch (IOException e) {
+        return Uni.createFrom().failure(e);
+      }
+    });
   }
 
   private InputStream getEPCISDocumentASJson(InputStream inputStream) {

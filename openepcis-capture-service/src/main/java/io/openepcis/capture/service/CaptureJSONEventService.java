@@ -47,6 +47,7 @@ import jakarta.inject.Inject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.*;
@@ -270,7 +271,33 @@ public class CaptureJSONEventService implements CaptureEventService {
    */
   @Override
   public Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(InputStream captureString) throws IOException {
-    final ObjectNodePublisher<ObjectNode> publisher = new ObjectNodePublisher<>(captureString);
+    return validateDocumentNodes(new ObjectNodePublisher<>(captureString));
+  }
+
+  /**
+   * The same verdict for a body that is still arriving. The async parser takes each piece as it
+   * comes; reading the body through a blocking stream instead parked the request whenever it
+   * arrived in several pieces with gaps between them (bodies above the 10 KB input buffer).
+   */
+  @Override
+  public Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(Multi<ByteBuffer> body) {
+    try {
+      return validateDocumentNodes(ObjectNodePublisher.fromMulti(body));
+    } catch (IOException e) {
+      return Uni.createFrom().failure(e);
+    }
+  }
+
+  /** Collects a body without blocking, for the converters that still need a whole stream. */
+  protected static Uni<byte[]> collectBytes(Multi<ByteBuffer> body) {
+    return body.collect().in(java.io.ByteArrayOutputStream::new, (out, buffer) -> {
+      final byte[] chunk = new byte[buffer.remaining()];
+      buffer.get(chunk);
+      out.writeBytes(chunk);
+    }).map(java.io.ByteArrayOutputStream::toByteArray);
+  }
+
+  private Uni<List<InvalidEPCISEventInfo>> validateDocumentNodes(ObjectNodePublisher<ObjectNode> publisher) {
     final List<InvalidEPCISEventInfo> invalidEventsInfo = new ArrayList<>();
     return Multi.createFrom().publisher(publisher).collect().asList().chain(objectNodes -> {
       final ObjectNode finalDocumentNode = objectNodes.stream()

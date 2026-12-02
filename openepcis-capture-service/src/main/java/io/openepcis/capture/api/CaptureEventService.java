@@ -20,9 +20,11 @@ import io.openepcis.constants.EPCISFormat;
 import io.openepcis.constants.EPCISVersion;
 import io.openepcis.model.dto.InvalidEPCISEventInfo;
 import io.openepcis.model.epcis.EPCISEvent;
+import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.Collection;
 import java.util.List;
 
@@ -52,4 +54,14 @@ public interface CaptureEventService {
 
   Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(InputStream captureString)
       throws IOException;
+
+  /**
+   * Validates a document that arrives as a stream of bytes, typically the HTTP body as Vert.x
+   * delivers it. No thread waits for the next piece of the body: the parser takes each piece as
+   * it comes, so a large document sent slowly cannot park a request.
+   *
+   * @param body the document, piece by piece
+   * @return the problems found, empty when the document is valid
+   */
+  Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(Multi<ByteBuffer> body);
 }
