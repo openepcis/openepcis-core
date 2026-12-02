@@ -59,12 +59,9 @@ public class CaptureXMLVersion12EventService extends CaptureJSONEventService {
   }
 
   @Override
-  public Uni<CaptureContext> captureDocument(final InputStream in, final CaptureContext context) {
+  protected Uni<CaptureContext> captureDocument(final InputStream forParser, final InputStream forStorage, final CaptureContext context) {
     try {
-      final InputStream[] inputStreams = inputStreamMultiplier.multiply(in, 2);
-      return storageService.documentUpload(context, inputStreams[1]).chain(x -> Uni.createFrom().item(() -> {
-        return getEPCISDocumentASJson(inputStreams[0]);
-      }).chain(jsonStream -> {
+      return storageService.documentUpload(context, forStorage).chain(x -> Uni.createFrom().item(() -> getEPCISDocumentASJson(forParser)).runSubscriptionOn(managedExecutor).chain(jsonStream -> {
         try {
           final ObjectNodePublisher<ObjectNode> publisher = new ObjectNodePublisher<>(jsonStream, () -> storageService.get(context.getStorageKey()));
           context.getObjectNodePublisher().set(publisher);
@@ -99,19 +96,10 @@ public class CaptureXMLVersion12EventService extends CaptureJSONEventService {
     return super.validateCaptureDocument(getEPCISDocumentASJson(epcisDocument));
   }
 
-  /**
-   * The XML converter reads a whole stream, so the body is collected without blocking and
-   * converted on a worker, never on the event loop that delivers it.
-   */
+  /** The XML converter reads a whole stream, so the body is spooled and converted on a worker. */
   @Override
   public Uni<List<InvalidEPCISEventInfo>> validateCaptureDocument(Multi<ByteBuffer> body) {
-    return collectBytes(body).emitOn(managedExecutor).chain(bytes -> {
-      try {
-        return validateCaptureDocument(new ByteArrayInputStream(bytes));
-      } catch (IOException e) {
-        return Uni.createFrom().failure(e);
-      }
-    });
+    return validateSpooled(body);
   }
 
   private InputStream getEPCISDocumentASJson(InputStream inputStream) {

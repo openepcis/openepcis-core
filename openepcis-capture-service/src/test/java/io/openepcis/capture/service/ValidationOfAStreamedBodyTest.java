@@ -30,7 +30,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openepcis.model.dto.InvalidEPCISEventInfo;
 import io.smallrye.mutiny.Multi;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,7 +53,7 @@ class ValidationOfAStreamedBodyTest {
     final AtomicInteger validated = new AtomicInteger();
     final CaptureJSONEventService service = service(validated);
 
-    final byte[] document = document(EVENTS);
+    final byte[] document = StreamedTestDocument.json(EVENTS);
     assertTrue(document.length > 10 * 1024, "larger than the 10 KB input buffer");
     final List<ByteBuffer> pieces = new ArrayList<>();
     for (int i = 0; i < document.length; i += 1400) {
@@ -77,7 +76,7 @@ class ValidationOfAStreamedBodyTest {
   void bodyInOnePiece() {
     final AtomicInteger validated = new AtomicInteger();
     final List<InvalidEPCISEventInfo> verdict = service(validated)
-        .validateCaptureDocument(Multi.createFrom().item(ByteBuffer.wrap(document(EVENTS))))
+        .validateCaptureDocument(Multi.createFrom().item(ByteBuffer.wrap(StreamedTestDocument.json(EVENTS))))
         .await().atMost(Duration.ofSeconds(20));
     assertEquals(EVENTS, validated.get());
     assertTrue(verdict.isEmpty());
@@ -100,21 +99,5 @@ class ValidationOfAStreamedBodyTest {
     service.cbvVersion = "2.0.0";
     service.init();
     return service;
-  }
-
-  private static byte[] document(int events) {
-    final StringBuilder json = new StringBuilder()
-        .append("{\"@context\":[\"https://ref.gs1.org/standards/epcis/2.0.0/epcis-context.jsonld\"],")
-        .append("\"type\":\"EPCISDocument\",\"schemaVersion\":\"2.0\",")
-        .append("\"creationDate\":\"2026-12-02T10:00:00Z\",\"epcisBody\":{\"eventList\":[");
-    for (int i = 0; i < events; i++) {
-      if (i > 0) {
-        json.append(',');
-      }
-      json.append("{\"type\":\"ObjectEvent\",\"eventTime\":\"2026-12-02T10:00:00Z\",")
-          .append("\"eventTimeZoneOffset\":\"+00:00\",\"action\":\"OBSERVE\",\"bizStep\":\"inspecting\",")
-          .append("\"epcList\":[\"https://id.gs1.org/01/09521234000006/21/").append(i).append("\"]}");
-    }
-    return json.append("]}}").toString().getBytes(StandardCharsets.UTF_8);
   }
 }

@@ -39,6 +39,7 @@ import io.openepcis.service.common.ContextBuilder;
 import io.openepcis.service.config.CloudStorageConfig;
 import io.openepcis.service.util.Constants;
 import io.openepcis.service.util.InputStreamMultiplier;
+import io.openepcis.service.util.SpooledBody;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.annotation.PostConstruct;
@@ -115,9 +116,47 @@ public class CaptureJSONEventService implements CaptureEventService {
   public Uni<CaptureContext> captureDocument(final InputStream is, final CaptureContext context) {
     try {
       final InputStream[] inputStreams = inputStreamMultiplier.multiply(is, 2);
-      final ObjectNodePublisher<ObjectNode> publisher = new ObjectNodePublisher<>(inputStreams[0], () -> storageService.get(context.getStorageKey()));
+      return captureDocument(inputStreams[0], inputStreams[1], context);
+    } catch (Exception e) {
+      return Uni.createFrom().failure(e);
+    }
+  }
+
+  /**
+   * Captures a document that arrives as a stream of bytes, typically the HTTP body as Vert.x
+   * delivers it. The body goes to a temporary file without blocking; storage and parser then
+   * each read the file at their own pace, on a worker. No thread waits for the network, and a
+   * body without a Content-Length is held to the size limit as well.
+   */
+  @Override
+  public Uni<CaptureContext> captureDocument(final Multi<ByteBuffer> body, final CaptureContext context) {
+    return spool(body).chain(spooled -> {
+      final InputStream forParser;
+      final InputStream forStorage;
+      try {
+        forParser = spooled.open();
+        try {
+          forStorage = spooled.open();
+        } catch (IOException e) {
+          forParser.close();
+          throw e;
+        }
+      } catch (IOException e) {
+        return Uni.createFrom().failure(e);
+      } finally {
+        // the streams keep reading; the file leaves the directory now and the disk once both are closed
+        spooled.discard();
+      }
+      return captureDocument(forParser, forStorage, context);
+    });
+  }
+
+  /** Stores the document from one stream and hands the events of the other to the context. */
+  protected Uni<CaptureContext> captureDocument(final InputStream forParser, final InputStream forStorage, final CaptureContext context) {
+    try {
+      final ObjectNodePublisher<ObjectNode> publisher = new ObjectNodePublisher<>(forParser, () -> storageService.get(context.getStorageKey()));
       context.getObjectNodePublisher().set(publisher);
-      return storageService.documentUpload(context, inputStreams[1]).chain(x -> {
+      return storageService.documentUpload(context, forStorage).chain(x -> {
         storageService.publishToContext(publisher, context, managedExecutor);
         captureMetrics.documentCaptured(context.getDefaultGroup());
         return Uni.createFrom().item(x);
@@ -288,13 +327,28 @@ public class CaptureJSONEventService implements CaptureEventService {
     }
   }
 
-  /** Collects a body without blocking, for the converters that still need a whole stream. */
-  protected static Uni<byte[]> collectBytes(Multi<ByteBuffer> body) {
-    return body.collect().in(java.io.ByteArrayOutputStream::new, (out, buffer) -> {
-      final byte[] chunk = new byte[buffer.remaining()];
-      buffer.get(chunk);
-      out.writeBytes(chunk);
-    }).map(java.io.ByteArrayOutputStream::toByteArray);
+  /**
+   * Writes a body to a temporary file without blocking, for the steps that need it as a whole
+   * stream: storage and the XML converter.
+   */
+  protected Uni<SpooledBody> spool(Multi<ByteBuffer> body) {
+    return SpooledBody.spool(body, captureConfigService.fileSizeLimit().longValue());
+  }
+
+  /**
+   * Validates a body through the {@link InputStream} variant: spooled without blocking, then
+   * read on a worker. For the XML services, whose converter needs a whole stream.
+   */
+  protected Uni<List<InvalidEPCISEventInfo>> validateSpooled(Multi<ByteBuffer> body) {
+    return spool(body).emitOn(managedExecutor).chain(spooled -> {
+      try {
+        return validateCaptureDocument(spooled.open());
+      } catch (IOException e) {
+        return Uni.createFrom().failure(e);
+      } finally {
+        spooled.discard();
+      }
+    });
   }
 
   private Uni<List<InvalidEPCISEventInfo>> validateDocumentNodes(ObjectNodePublisher<ObjectNode> publisher) {
