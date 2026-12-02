@@ -52,7 +52,7 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
   private String storageBucket;
   private String storageKey;
   private String storagePathConfig;
-  private AtomicReference<List<String>> eventIDs = new AtomicReference<>(new ArrayList<>());
+  private AtomicReference<List<String>> eventIDs = new AtomicReference<>(Collections.synchronizedList(new ArrayList<>()));
   private final AtomicReference<ObjectNode> epcisDocumentRef = new AtomicReference<>(null);
   private final AtomicReference<ConcurrentHashMap<Integer, ObjectNode>> errorCorrectionMap = new AtomicReference<>(new ConcurrentHashMap<>());
   private final AtomicInteger eventCount = new AtomicInteger(0);
@@ -145,7 +145,7 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
       eventStorageTags.put("Content_Type", getContentType());
       eventStorageTags.put("Event_Index", String.valueOf(eventIndex));
       Log.debug(String.format("Event size is above >4kb : %s so upload to StorageService and access from there, key : %s", eventContentLength, eventStorageKey));
-      final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), eventIndex, getStorageBucket(), getStorageKey(), cloudStorageConfig.bucket(), eventStorageKey, eventStorageTags, getMetadata().get(), getEventIDs().get(), new ArrayList<>());
+      final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), eventIndex, getStorageBucket(), getStorageKey(), cloudStorageConfig.bucket(), eventStorageKey, eventStorageTags, getMetadata().get(), eventIDsSoFar(), new ArrayList<>());
       documentCaptureMessage.setTraceId(traceId);
       documentCaptureMessage.setSpanId(spanId);
       documentCaptureMessage.setDefaultGroup(defaultGroup);
@@ -158,11 +158,24 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
     }
     // Process regular-sized events (<4KB) with EPCIS document wrapping
     Log.debug("Event size is below <4kb so use directly as objectNodeString String in DocumentCaptureMessage.");
-    final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), documentWrappedEPCISEvent, eventIndex, getStorageBucket(), getStorageKey(), getMetadata().get(), getEventIDs().get(), new ArrayList<>());
+    final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), documentWrappedEPCISEvent, eventIndex, getStorageBucket(), getStorageKey(), getMetadata().get(), eventIDsSoFar(), new ArrayList<>());
     documentCaptureMessage.setTraceId(traceId);
     documentCaptureMessage.setSpanId(spanId);
     documentCaptureMessage.setDefaultGroup(defaultGroup);
     return Uni.createFrom().item(documentCaptureMessage);
+  }
+
+  /**
+   * The event IDs seen so far, as they stand now. The message is serialised later, on the Kafka
+   * producer's thread, while the parser keeps adding IDs to the context's list; handing over the
+   * list itself made that serialisation fail with a ConcurrentModificationException and the
+   * message was lost (dev, 2026-12-02).
+   */
+  private List<String> eventIDsSoFar() {
+    final List<String> ids = getEventIDs().get();
+    synchronized (ids) {
+      return new ArrayList<>(ids);
+    }
   }
 
   @Override
