@@ -214,10 +214,8 @@ public class EventRepositoryImpl implements EventRepository {
    *       add.
    *   <li>Written by this capture at another place in the document: the document holds the same
    *       event twice. That stays the duplicate it always was.
-   *   <li>Captured before by the same tenant: an idempotent replay. It counts as saved, the
-   *       document is not written again, and this capture is added to {@code capturedBy}, so the
-   *       capture job finds as many events under its captureID as it processed. The metadata gets
-   *       {@link Constants#IS_REPLAY}: the caller sends no event-saved for it.
+   *   <li>Captured before by the same tenant: a duplicate, refused with "Duplicate EPCIS Event".
+   *       The stored document is left as it is.
    *   <li>Captured by another tenant: that tenant is added to {@code capturedBy} of the one shared
    *       document, as the duplicate path always did.
    * </ul>
@@ -255,12 +253,16 @@ public class EventRepositoryImpl implements EventRepository {
           return Uni.createFrom().voidItem();
         }
         final CapturedByES capturer = metadata == null || metadata.get(CommonConstants.CAPTURED_BY) == null ? null : OBJECT_MAPPER.convertValue(metadata.get(CommonConstants.CAPTURED_BY), CapturedByES.class);
-        final boolean sameTenant = capturer == null || EventDocuments.capturedByTenant(stored, defaultGroup != null ? defaultGroup : capturer.getDefaultGroup(), capturer.getUserID());
-        if (sameTenant) {
-          markReplay(metadata);
-        }
         if (capturer == null) {
+          // no capturer to tell tenants apart: settled as a replay, nothing to add
+          markReplay(metadata);
           return Uni.createFrom().voidItem();
+        }
+        if (EventDocuments.capturedByTenant(stored, defaultGroup != null ? defaultGroup : capturer.getDefaultGroup(), capturer.getUserID())) {
+          // the same tenant captured this content before: a duplicate, as it always was
+          final Integer sequence = attempted == null ? null : attempted.getSequenceInEPCISDoc();
+          invalidEventsInfo.add(new InvalidEPCISEventInfo("CaptureValidationException", "Validation failed", 400, "Duplicate EPCIS Event", sequence == null ? List.of() : List.of(sequence)));
+          return Uni.createFrom().failure(new PersistenceException("Duplicate EPCIS Event: " + id));
         }
         capturer.setCaptureID(captureID);
         capturer.setTimestamp(OffsetDateTime.now());
