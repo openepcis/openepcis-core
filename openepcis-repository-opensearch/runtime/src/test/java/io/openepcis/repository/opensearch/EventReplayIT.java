@@ -18,7 +18,6 @@ package io.openepcis.repository.opensearch;
 import io.openepcis.repository.util.EventDocuments;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -212,41 +211,39 @@ class EventReplayIT {
     return queries.getEPCISEventByDocument(INDEX, id).await().atMost(Duration.ofSeconds(10));
   }
 
-  @Test
-  @DisplayName("the same document twice: one stored event, the second capture counts it and sends no event-saved for it")
-  void sameDocumentTwice() throws IOException {
-    final String hash = "ni:///sha-256;a1?ver=CBV2.0";
-    final Map<String, Object> first = persist(hash, 1, "acme", "r1");
-    assertNull(first.get(Constants.IS_REPLAY));
-
-    final Map<String, Object> second = persist(hash, 1, "acme", "r2");
-    assertEquals(Boolean.TRUE, second.get(Constants.IS_REPLAY), "the second is a replay");
-
-    assertEquals(1, documentsWithHash(hash), "one document");
-    assertEquals(1, countFor("r2"), "the replaying job finds as many events as it processed");
-    assertEquals(List.of(), eventSavedFor("r2"), "no second event-saved");
-    assertEquals(List.of(hash), eventSavedFor("r1"));
-    assertEquals(
-        List.of("r1", "r2"),
-        get(hash).getMetadata().getCapturedBy().stream().map(CapturedByES::getCaptureID).toList());
+  /** One event whose capture is refused; returns the errors it reported. */
+  private static List<InvalidEPCISEventInfo> refused(
+          final String hash, final int sequence, final String tenant, final String captureID) {
+    final ObjectEvent event = event(hash, sequence);
+    event.getOpenEPCISExtension().setCaptureID(captureID);
+    final List<InvalidEPCISEventInfo> invalid = new ArrayList<>();
+    assertThrows(
+            RuntimeException.class,
+            () ->
+                    repository
+                            .bulkSaveOrUpdate(
+                                    List.of(event), invalid, false, captureID, ZonedDateTime.now(), capturedBy(tenant), tenant, List.of(), false)
+                            .await()
+                            .atMost(Duration.ofSeconds(30)));
+    return invalid;
   }
 
   @Test
-  @DisplayName("a document mixing new and replayed events stores the new ones and counts all")
-  void mixedDocument() throws IOException {
-    final String old = "ni:///sha-256;b1?ver=CBV2.0";
-    final String fresh = "ni:///sha-256;b2?ver=CBV2.0";
-    persist(old, 1, "acme", "m1");
+  @DisplayName("the same tenant captures the same event again: a duplicate, the stored event is left alone")
+  void sameTenantAgainIsADuplicate() throws IOException {
+    final String hash = "ni:///sha-256;a1?ver=CBV2.0";
+    persist(hash, 1, "acme", "r1");
 
-    final Map<String, Object> replayed = persist(old, 1, "acme", "m2");
-    final Map<String, Object> stored = persist(fresh, 2, "acme", "m2");
-    assertEquals(Boolean.TRUE, replayed.get(Constants.IS_REPLAY));
-    assertNull(stored.get(Constants.IS_REPLAY));
+    final List<InvalidEPCISEventInfo> invalid = refused(hash, 1, "acme", "r2");
+    assertEquals(1, invalid.size(), "the duplicate is the one error");
+    assertEquals("Duplicate EPCIS Event", invalid.get(0).getDetail());
+    assertEquals(List.of(1), invalid.get(0).getSequenceInEPCISDoc());
 
-    assertEquals(1, documentsWithHash(old));
-    assertEquals(1, documentsWithHash(fresh), "the new event is stored");
-    assertEquals(2, countFor("m2"), "both events count under the second capture");
-    assertEquals(List.of(fresh), eventSavedFor("m2"), "event-saved only for the new one");
+    assertEquals(1, documentsWithHash(hash), "one document");
+    assertEquals(0, countFor("r2"), "nothing stored under the refused capture");
+    assertEquals(
+            List.of("r1"),
+            get(hash).getMetadata().getCapturedBy().stream().map(CapturedByES::getCaptureID).toList());
   }
 
   @Test
@@ -286,25 +283,6 @@ class EventReplayIT {
                 .atMost(Duration.ofSeconds(30)));
     assertEquals(1, invalid.size(), "the duplicate is the one error, without an empty one beside it");
     assertTrue(invalid.get(0).getDetail().contains("Duplicate EPCIS Event"));
-  }
-
-  @Test
-  @DisplayName("rolling back the replaying capture leaves the event and removes only that capture")
-  void rollbackOfReplay() throws IOException {
-    final String hash = "ni:///sha-256;e1?ver=CBV2.0";
-    persist(hash, 1, "acme", "b1");
-    persist(hash, 1, "acme", "b2");
-    refresh();
-
-    assertTrue(
-        repository
-            .removeEventsForCaptureID("b2", ZonedDateTime.now(), "acme")
-            .await()
-            .atMost(Duration.ofSeconds(30)));
-    assertEquals(1, documentsWithHash(hash), "the event of the first capture stays");
-    assertEquals(
-        List.of("b1"),
-        get(hash).getMetadata().getCapturedBy().stream().map(CapturedByES::getCaptureID).toList());
   }
 
   private static String doc(final String hash) {
@@ -359,18 +337,6 @@ class EventReplayIT {
         List.of("cd1"),
         get(a).getMetadata().getCapturedBy().stream().map(CapturedByES::getCaptureID).toList(),
         "the partial update leaves the rest of metadata alone");
-  }
-
-  @Test
-  @DisplayName("a replay found by its document is no news for the replaying capture")
-  void replayByDocumentIsNoNews() {
-    final String hash = "ni:///sha-256;ce1?ver=CBV2.0";
-    persist(hash, 1, "acme", "ce1");
-    persist(hash, 1, "acme", "ce2");
-    final Map<String, EPCISEventES> found =
-        queries.getEventsByDocuments(List.of(doc(hash))).await().atMost(Duration.ofSeconds(10));
-    assertFalse(EventDocuments.newInCapture(found.get(doc(hash)), "ce2"));
-    assertTrue(EventDocuments.newInCapture(found.get(doc(hash)), "ce1"));
   }
 
   @Test

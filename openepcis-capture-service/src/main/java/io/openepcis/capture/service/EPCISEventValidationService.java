@@ -698,9 +698,8 @@ public class EPCISEventValidationService {
    * <ul>
    *   <li>captured by another tenant: the event gains that tenant in {@code capturedBy}
    *       ({@link CommonConstants#IS_DUPLICATE});
-   *   <li>captured by the same tenant under another capture: an idempotent replay. It counts as
-   *       captured and gains this capture in {@code capturedBy}, but it is not stored again and no
-   *       event-saved goes out for it ({@link io.openepcis.repository.Constants#IS_REPLAY});
+   *   <li>captured by the same tenant under another capture: a duplicate, refused with
+   *       "Duplicate EPCIS Event" like the same event twice in one document;
    *   <li>stored by this capture at another place in the document: the document holds the event
    *       twice, which is refused as before.
    * </ul>
@@ -793,12 +792,14 @@ public class EPCISEventValidationService {
                   }
                 } else if (!isUserIdOrGroupMatch) {
                   route(metadata, CommonConstants.IS_DUPLICATE);
-                } else {
-                  log.debug(
-                      "Replay of a stored EPCIS event by the same tenant at index : {}",
-                      storedIndexes);
+                } else if (capturedByES == null) {
+                  // no capturer (the validate-only endpoint): nothing is stored, no error
                   route(metadata, CommonConstants.IS_DUPLICATE);
                   route(metadata, io.openepcis.repository.Constants.IS_REPLAY);
+                } else {
+                  // the same tenant captured this content before: a duplicate, as it always was
+                  log.debug("Duplicate of a stored EPCIS event by the same tenant at index : {}", storedIndexes);
+                  twiceInDocument.addAll(storedIndexes);
                 }
               }
 
