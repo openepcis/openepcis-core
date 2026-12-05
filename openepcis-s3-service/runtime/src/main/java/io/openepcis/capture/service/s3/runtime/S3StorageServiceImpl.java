@@ -121,7 +121,22 @@ class S3StorageServiceImpl implements StorageService {
   }
 
   private Uni<UploadResult> putAsync(final String storagePath, final String contentType, final Optional<Long> contentLength, final Map<String, String> tags, final InputStream inputStream) {
-    return Uni.createFrom().emitter(emitter -> {
+    // A retry uploads the stream again. The first attempt has read it, so a retry used to send
+    // what was left of it: nothing, or the tail of the document. Only a stream that can go back
+    // to its start (an event's bytes) is retried; a document's body is read once.
+    final boolean rereadable = inputStream.markSupported();
+    if (rereadable) {
+      inputStream.mark(Integer.MAX_VALUE);
+    }
+    final Uni<UploadResult> upload = Uni.createFrom().emitter(emitter -> {
+      if (rereadable) {
+        try {
+          inputStream.reset();
+        } catch (IOException e) {
+          emitter.fail(e);
+          return;
+        }
+      }
       final UploadMetadata uploadMetadata = (contentLength.isPresent()) ? UploadMetadata.builder().contentType(contentType).contentLength(contentLength.get()).tags(cleanedUpTags(tags)).build() : UploadMetadata.builder().contentType(contentType).build();
       amazonS3Service.putAsync(storagePath, inputStream, uploadMetadata).runSubscriptionOn(managedExecutor).subscribe().with(response -> {
         Log.debug("Document upload completed to S3 path : " + storagePath);
@@ -130,7 +145,8 @@ class S3StorageServiceImpl implements StorageService {
         Log.error(" Document upload failed to S3 path : " + storagePath + throwable.getMessage());
         emitter.fail(throwable);
       });
-    }).map(result -> (UploadResult) result).onFailure().retry().withBackOff(Duration.ofMillis(250)).withJitter(0.2).atMost(1).onFailure().recoverWithUni(throwable -> {
+    }).map(result -> (UploadResult) result);
+    return (rereadable ? upload.onFailure().retry().withBackOff(Duration.ofMillis(250)).withJitter(0.2).atMost(1) : upload).onFailure().recoverWithUni(throwable -> {
       Log.error("Exception occurred during document upload to S3 for key=" + storagePath, throwable);
       return Uni.createFrom().failure(new RuntimeException("Upload of Document/Event failed to S3 for key : " + storagePath, throwable));
     });
