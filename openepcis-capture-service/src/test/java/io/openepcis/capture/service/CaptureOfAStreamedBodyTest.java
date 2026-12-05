@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,6 +33,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openepcis.capture.context.CaptureContext;
 import io.openepcis.capture.context.StorageService;
+import io.openepcis.repository.api.EventRepository;
+import org.mockito.InOrder;
+import java.util.concurrent.ConcurrentHashMap;
 import io.openepcis.reactive.publisher.ObjectNodePublisher;
 import io.openepcis.model.epcis.exception.CaptureLimitExceededException;
 import io.smallrye.mutiny.Multi;
@@ -80,6 +85,29 @@ class CaptureOfAStreamedBodyTest {
   }
 
   @Test
+  @DisplayName("the job is written as running before the capture is answered and before the parser starts")
+  void jobWrittenBeforeTheAnswer() {
+    final StorageService storage = mock(StorageService.class);
+    when(storage.documentUpload(any(CaptureContext.class), any(InputStream.class))).thenAnswer(inv -> {
+      try (InputStream in = inv.getArgument(1)) {
+        in.readAllBytes();
+      }
+      return Uni.createFrom().item(inv.<CaptureContext>getArgument(0));
+    });
+    final EventRepository repository = mock(EventRepository.class);
+    when(repository.saveCaptureJob(any(), any(), any(), any(), any())).thenReturn(Uni.createFrom().item("capture-1"));
+    final CaptureContext context = context();
+
+    service(storage, 1e9, repository).captureDocument(inPieces(StreamedTestDocument.json(3)), context)
+        .await().atMost(Duration.ofSeconds(20));
+
+    final InOrder order = inOrder(storage, repository);
+    order.verify(storage).documentUpload(any(CaptureContext.class), any(InputStream.class));
+    order.verify(repository).saveCaptureJob(any(), eq("capture-1"), any(), eq("test"), any());
+    order.verify(storage).publishToContext(any(), any(), any());
+  }
+
+  @Test
   @DisplayName("a body above the size limit is refused before anything is stored, also without a Content-Length")
   void aboveTheLimit() {
     final StorageService storage = mock(StorageService.class);
@@ -110,10 +138,19 @@ class CaptureOfAStreamedBodyTest {
     final AtomicReference<ObjectNodePublisher<? extends ObjectNode>> publisher = new AtomicReference<>();
     when(context.getObjectNodePublisher()).thenReturn(publisher);
     when(context.getDefaultGroup()).thenReturn("test");
+    when(context.getCaptureID()).thenReturn("capture-1");
+    when(context.getMetadata()).thenReturn(new AtomicReference<>(new ConcurrentHashMap<>()));
+    when(context.getFinishedAt()).thenReturn(new AtomicReference<>());
     return context;
   }
 
   private static CaptureJSONEventService service(StorageService storage, double sizeLimit) {
+    final EventRepository repository = mock(EventRepository.class);
+    when(repository.saveCaptureJob(any(), any(), any(), any(), any())).thenReturn(Uni.createFrom().item("capture-1"));
+    return service(storage, sizeLimit, repository);
+  }
+
+  private static CaptureJSONEventService service(StorageService storage, double sizeLimit, EventRepository repository) {
     final CaptureConfigurationService config = mock(CaptureConfigurationService.class);
     when(config.bufferSize()).thenReturn(8192);
     when(config.fileSizeLimit()).thenReturn(sizeLimit);
@@ -121,6 +158,7 @@ class CaptureOfAStreamedBodyTest {
     service.objectMapper = new ObjectMapper();
     service.captureConfigService = config;
     service.storageService = storage;
+    service.reactiveRepository = repository;
     service.captureMetrics = mock(CaptureMetrics.class);
     service.cbvVersion = "2.0.0";
     service.init();

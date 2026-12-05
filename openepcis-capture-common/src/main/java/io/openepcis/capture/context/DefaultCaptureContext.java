@@ -99,6 +99,10 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
   @Override
   public void fail(Throwable throwable) {
     throwableRef.get().add(throwable);
+    // A failure ends the capture. The document stream that failed never completes, so nothing
+    // else would ever set finishedAt, and the job stayed "running" forever with its error. In
+    // rollback mode the events persisted so far stay invisible, as for any failed capture.
+    finishedAt.compareAndSet(null, OffsetDateTime.now());
     exceptionDelegate.accept(this);
   }
 
