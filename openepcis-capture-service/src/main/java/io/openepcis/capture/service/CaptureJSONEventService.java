@@ -156,7 +156,7 @@ public class CaptureJSONEventService implements CaptureEventService {
     try {
       final ObjectNodePublisher<ObjectNode> publisher = new ObjectNodePublisher<>(forParser, () -> storageService.get(context.getStorageKey()));
       context.getObjectNodePublisher().set(publisher);
-      return storageService.documentUpload(context, forStorage).chain(x -> {
+      return storageService.documentUpload(context, forStorage).chain(this::announceJob).chain(x -> {
         storageService.publishToContext(publisher, context, managedExecutor);
         captureMetrics.documentCaptured(context.getDefaultGroup());
         return Uni.createFrom().item(x);
@@ -164,6 +164,29 @@ public class CaptureJSONEventService implements CaptureEventService {
     } catch (Exception e) {
       return Uni.createFrom().failure(e);
     }
+  }
+
+  /**
+   * Writes the capture job as running before the capture is answered with 202 and before the
+   * parser starts. The job used to be written only when the parser reached the document header,
+   * on a worker after the answer: a client that polled the Location right away got 404 for a
+   * capture the server had accepted (epc.is, 2026-12-05). A job that cannot be written does not
+   * stop the capture; the parser writes it again when it reaches the header.
+   */
+  protected Uni<CaptureContext> announceJob(final CaptureContext context) {
+    return reactiveRepository
+        .saveCaptureJob(context.toCaptureJobStatusMessage(), context.getCaptureID(), context.getCreatedAt(), context.getDefaultGroup(), context.getMetadata().get())
+        // the document's upload runs on its own and may have failed the capture meanwhile; the
+        // running job written here must not be the last word then
+        .chain(id -> context.getFinishedAt().get() == null
+            ? Uni.createFrom().item(id)
+            : reactiveRepository.saveCaptureJob(context.toCaptureJobStatusMessage(), context.getCaptureID(), context.getCreatedAt(), context.getDefaultGroup(), context.getMetadata().get()))
+        .replaceWith(context)
+        .onFailure()
+        .recoverWithItem(failure -> {
+          log.warn("capture job {} could not be written before the answer: {}", context.getCaptureID(), failure.getMessage());
+          return context;
+        });
   }
 
   @Override

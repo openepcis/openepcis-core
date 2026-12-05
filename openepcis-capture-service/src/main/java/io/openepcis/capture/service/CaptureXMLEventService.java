@@ -57,7 +57,7 @@ public class CaptureXMLEventService extends CaptureJSONEventService {
   @Override
   protected Uni<CaptureContext> captureDocument(final InputStream forParser, final InputStream forStorage, final CaptureContext context) {
     try {
-      return storageService.documentUpload(context, forStorage).chain(x -> Uni.createFrom().item(() -> getEPCISDocumentASJson(forParser)).runSubscriptionOn(managedExecutor).chain(jsonStream -> {
+      return storageService.documentUpload(context, forStorage).chain(this::announceJob).chain(x -> Uni.createFrom().item(() -> getEPCISDocumentASJson(forParser)).runSubscriptionOn(managedExecutor).chain(jsonStream -> {
         try {
           final ObjectNodePublisher<ObjectNode> publisher = new ObjectNodePublisher<>(jsonStream, () -> storageService.get(context.getStorageKey()));
           context.getObjectNodePublisher().set(publisher);
