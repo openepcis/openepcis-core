@@ -45,7 +45,8 @@ class EventIDsInTheMessageTest {
         "{\"@context\":[\"https://ref.gs1.org/standards/epcis/2.0.0/epcis-context.jsonld\"],"
             + "\"type\":\"EPCISDocument\",\"schemaVersion\":\"2.0\",\"epcisBody\":{\"eventList\":[]}}"));
     final ObjectNode event = (ObjectNode) mapper.readTree(
-        "{\"type\":\"ObjectEvent\",\"eventID\":\"urn:uuid:1\",\"action\":\"OBSERVE\"}");
+        "{\"type\":\"ObjectEvent\",\"eventID\":\"urn:uuid:1\",\"action\":\"OBSERVE\","
+            + "\"errorDeclaration\":{\"declarationTime\":\"2026-12-05T10:00:00Z\"}}");
     context.getEventIDs().get().add("urn:uuid:1");
 
     final DocumentCaptureMessage message = context.toDocumentCapturedMessage(event, null, null)
@@ -67,5 +68,24 @@ class EventIDsInTheMessageTest {
     }
 
     assertEquals(List.of("urn:uuid:1"), message.getEventIDs());
+  }
+
+  @Test
+  @DisplayName("only an error declaration carries the event IDs; they serve its corrective events")
+  void otherEventsCarryNoIDs() throws Exception {
+    final DefaultCaptureContext context = new DefaultCaptureContext("application/ld+json", null, null,
+        null, "rollback", Optional.empty(), new AtomicReference<>(), null, "test", null, null);
+    final ObjectMapper mapper = new ObjectMapper();
+    context.getEpcisDocumentRef().set((ObjectNode) mapper.readTree(
+        "{\"@context\":[\"https://ref.gs1.org/standards/epcis/2.0.0/epcis-context.jsonld\"],"
+            + "\"type\":\"EPCISDocument\",\"schemaVersion\":\"2.0\",\"epcisBody\":{\"eventList\":[]}}"));
+    context.getEventIDs().get().add("urn:uuid:1");
+    final ObjectNode event = (ObjectNode) mapper.readTree(
+        "{\"type\":\"ObjectEvent\",\"eventID\":\"urn:uuid:2\",\"action\":\"OBSERVE\"}");
+
+    final DocumentCaptureMessage message = context.toDocumentCapturedMessage(event, null, null)
+        .await().indefinitely();
+
+    assertEquals(List.of(), message.getEventIDs());
   }
 }

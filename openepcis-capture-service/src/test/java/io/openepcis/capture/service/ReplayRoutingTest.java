@@ -149,7 +149,7 @@ class ReplayRoutingTest {
     when(repository.getTenantEventsByHash(eq("acme"), eq(HASH)))
         .thenReturn(Uni.createFrom().item(sameContentOfTenant));
     return new EventIdUniqueRule(repository)
-        .check(new RuleContext(withEventID("urn:uuid:1"), Map.of(), 1, List.of(), "acme", "c2", Map.of()))
+        .check(new RuleContext(withEventID("urn:uuid:1"), Map.of(), 1, "acme", "c2", Map.of()))
         .await()
         .indefinitely();
   }
