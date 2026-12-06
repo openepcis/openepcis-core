@@ -127,9 +127,11 @@ class CaptureOfAStreamedBodyTest {
     for (int i = 0; i < document.length; i += 1400) {
       pieces.add(ByteBuffer.wrap(document, i, Math.min(1400, document.length - i)).slice());
     }
+    // Stop the ticks before buffering them: buffered first, they kept coming while a slow consumer
+    // (the arm64 image build) waited, and the buffer overflowed.
     return Multi.createFrom().ticks().every(Duration.ofMillis(2))
-        .onOverflow().buffer(pieces.size())
         .select().first(pieces.size())
+        .onOverflow().buffer(pieces.size())
         .map(tick -> pieces.get(tick.intValue()));
   }
 
