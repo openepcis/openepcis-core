@@ -149,7 +149,7 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
       eventStorageTags.put("Content_Type", getContentType());
       eventStorageTags.put("Event_Index", String.valueOf(eventIndex));
       Log.debug(String.format("Event size is above >4kb : %s so upload to StorageService and access from there, key : %s", eventContentLength, eventStorageKey));
-      final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), eventIndex, getStorageBucket(), getStorageKey(), cloudStorageConfig.bucket(), eventStorageKey, eventStorageTags, getMetadata().get(), eventIDsSoFar(), new ArrayList<>());
+      final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), eventIndex, getStorageBucket(), getStorageKey(), cloudStorageConfig.bucket(), eventStorageKey, eventStorageTags, getMetadata().get(), eventIDsFor(node), new ArrayList<>());
       documentCaptureMessage.setTraceId(traceId);
       documentCaptureMessage.setSpanId(spanId);
       documentCaptureMessage.setDefaultGroup(defaultGroup);
@@ -162,11 +162,18 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
     }
     // Process regular-sized events (<4KB) with EPCIS document wrapping
     Log.debug("Event size is below <4kb so use directly as objectNodeString String in DocumentCaptureMessage.");
-    final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), documentWrappedEPCISEvent, eventIndex, getStorageBucket(), getStorageKey(), getMetadata().get(), eventIDsSoFar(), new ArrayList<>());
+    final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), documentWrappedEPCISEvent, eventIndex, getStorageBucket(), getStorageKey(), getMetadata().get(), eventIDsFor(node), new ArrayList<>());
     documentCaptureMessage.setTraceId(traceId);
     documentCaptureMessage.setSpanId(spanId);
     documentCaptureMessage.setDefaultGroup(defaultGroup);
     return Uni.createFrom().item(documentCaptureMessage);
+  }
+
+  private List<String> eventIDsFor(final ObjectNode node) {
+    // The IDs only serve to find the corrective events of an error declaration in the same
+    // document. Every other event's message carried them too, so a document of n events sent
+    // n*n/2 IDs over Kafka; and they are internal, never handed to rules.
+    return node.has(EPCIS.ERROR_DECLARATION) ? eventIDsSoFar() : List.of();
   }
 
   /**

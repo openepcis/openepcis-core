@@ -415,7 +415,7 @@ public class EPCISEventValidationService {
     final Map<String, Object> claims = metadata == null ? Map.of() : authorization.claims(metadata);
     final RuleContext context =
         new RuleContext(
-            eventNode, contextAsMap, eventIndex, eventIDs, tenantOf(metadata), captureID, Map.of(), claims);
+            eventNode, contextAsMap, eventIndex, tenantOf(metadata), captureID, Map.of(), claims);
     final List<Finding> refused = authorization.check(context);
     if (!refused.isEmpty()) {
       return duplicateCheckUni.map(

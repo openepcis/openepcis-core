@@ -16,7 +16,6 @@
 package io.openepcis.validation.rule;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -28,7 +27,6 @@ import java.util.Optional;
  *     once the admission checks have run)
  * @param jsonLdContext the document's JSON-LD context, prefix to namespace
  * @param eventIndex the event's position in the capture document
- * @param documentEventIds every eventID in the capture document, for checks across the document
  * @param tenant the capturing tenant (defaultGroup), or {@code null} when unknown
  * @param captureId the capture job
  * @param parameters this rule's configured parameters ({@code openepcis.validation.rules.<id>.params})
@@ -39,7 +37,6 @@ public record RuleContext(
     ObjectNode event,
     Map<String, Object> jsonLdContext,
     int eventIndex,
-    List<String> documentEventIds,
     String tenant,
     String captureId,
     Map<String, String> parameters,
@@ -47,26 +44,24 @@ public record RuleContext(
 
   public RuleContext {
     jsonLdContext = jsonLdContext == null ? Map.of() : jsonLdContext;
-    documentEventIds = documentEventIds == null ? List.of() : documentEventIds;
     parameters = parameters == null ? Map.of() : Map.copyOf(parameters);
     claims = claims == null ? Map.of() : Map.copyOf(claims);
   }
 
-  /** The shape before claims reached rules; every existing call site keeps compiling. */
+  /** A context without caller claims, as the Community Edition has none. */
   public RuleContext(
       final ObjectNode event,
       final Map<String, Object> jsonLdContext,
       final int eventIndex,
-      final List<String> documentEventIds,
       final String tenant,
       final String captureId,
       final Map<String, String> parameters) {
-    this(event, jsonLdContext, eventIndex, documentEventIds, tenant, captureId, parameters, Map.of());
+    this(event, jsonLdContext, eventIndex, tenant, captureId, parameters, Map.of());
   }
 
   public RuleContext withParameters(final Map<String, String> ruleParameters) {
     return new RuleContext(
-        event, jsonLdContext, eventIndex, documentEventIds, tenant, captureId, ruleParameters, claims);
+        event, jsonLdContext, eventIndex, tenant, captureId, ruleParameters, claims);
   }
 
   /** A map-valued claim, or empty when absent or not a map. */

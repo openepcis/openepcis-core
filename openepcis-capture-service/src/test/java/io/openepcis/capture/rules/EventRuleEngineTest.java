@@ -126,7 +126,7 @@ class EventRuleEngineTest {
 
   private static RuleContext context(final String tenant) {
     return new RuleContext(
-        new ObjectMapper().createObjectNode().put("type", "ObjectEvent"), Map.of(), 3, List.of(), tenant,
+        new ObjectMapper().createObjectNode().put("type", "ObjectEvent"), Map.of(), 3, tenant,
         "capture-1", Map.of());
   }
 
