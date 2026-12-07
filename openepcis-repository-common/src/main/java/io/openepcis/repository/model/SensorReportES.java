@@ -59,6 +59,8 @@ public class SensorReportES implements ESModel<SensorReport> {
   private Double percRank;
   private Double percValue;
   private String uom;
+  private String coordinateReferenceSystem;
+  private String bizRules;
   private List<Map<String, Object>> userExtensions;
   private List<Map<String, Object>> innerUserExtensions;
 
@@ -87,6 +89,8 @@ public class SensorReportES implements ESModel<SensorReport> {
     this.setPercRank(sensorReport.getPercRank());
     this.setPercValue(sensorReport.getPercValue());
     this.setUom(sensorReport.getUom());
+    this.setCoordinateReferenceSystem(sensorReport.getCoordinateReferenceSystem());
+    this.setBizRules(sensorReport.getBizRules());
     if (MapUtils.isNotEmpty(sensorReport.getUserExtensions())) {
       this.setUserExtensions(EventConvertor.getUserExtensionsFromCoreModel(context, sensorReport.getUserExtensions()));
     }
@@ -98,23 +102,23 @@ public class SensorReportES implements ESModel<SensorReport> {
   @Override
   @JsonIgnore
   public SensorReport getCoreModel() {
-    return SensorReport.builder().type(URI.create(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), CBVFormat.No_Preference.name()))).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsCaptured(this.getDeviceID())).deviceMetadata(EPCFormatUtil.getEpcAsCaptured(this.getDeviceMetadata())).rawData(EPCFormatUtil.getEpcAsCaptured(this.getRawData())).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).userExtensions(EventConvertor.getCoreModelUserExtensions(this.getUserExtensions())).innerUserExtensions(EventConvertor.getCoreModelUserExtensions(this.getInnerUserExtensions())).build();
+    return SensorReport.builder().type(URI.create(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), CBVFormat.No_Preference.name()))).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsCaptured(this.getDeviceID())).deviceMetadata(EPCFormatUtil.getEpcAsCaptured(this.getDeviceMetadata())).rawData(EPCFormatUtil.getEpcAsCaptured(this.getRawData())).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).coordinateReferenceSystem(this.getCoordinateReferenceSystem()).bizRules(this.getBizRules()).userExtensions(EventConvertor.getCoreModelUserExtensions(this.getUserExtensions())).innerUserExtensions(EventConvertor.getCoreModelUserExtensions(this.getInnerUserExtensions())).build();
   }
 
   @Override
   public SensorReport getCoreModel(List<Object> context) {
-    return SensorReport.builder().type(URI.create(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), CBVFormat.No_Preference.name(), context))).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsCaptured(this.getDeviceID())).deviceMetadata(EPCFormatUtil.getEpcAsCaptured(this.getDeviceMetadata())).rawData(EPCFormatUtil.getEpcAsCaptured(this.getRawData())).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).userExtensions(EventConvertor.getCoreModelUserExtensions(this.getUserExtensions())).innerUserExtensions(EventConvertor.getCoreModelUserExtensions(this.getInnerUserExtensions())).build();
+    return SensorReport.builder().type(URI.create(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), CBVFormat.No_Preference.name(), context))).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsCaptured(this.getDeviceID())).deviceMetadata(EPCFormatUtil.getEpcAsCaptured(this.getDeviceMetadata())).rawData(EPCFormatUtil.getEpcAsCaptured(this.getRawData())).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).coordinateReferenceSystem(this.getCoordinateReferenceSystem()).bizRules(this.getBizRules()).userExtensions(EventConvertor.getCoreModelUserExtensions(this.getUserExtensions())).innerUserExtensions(EventConvertor.getCoreModelUserExtensions(this.getInnerUserExtensions())).build();
   }
 
   @Override
   public SensorReport getCoreModel(FormatPreference preference) {
-    return SensorReport.builder().type(this.type != null ? URI.create(Objects.requireNonNull(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), preference.getCbvFormat().name()))) : null).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsExpected(this.getDeviceID(), preference.getEpcFormat().name())).deviceMetadata(EPCFormatUtil.getEpcAsExpected(this.getDeviceMetadata(), preference.getEpcFormat().name())).rawData(EPCFormatUtil.getEpcAsExpected(this.getRawData(), preference.getEpcFormat().name())).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).userExtensions(EventConvertor.getCoreModelUserExtensions(this.getUserExtensions())).innerUserExtensions(EventConvertor.getCoreModelUserExtensions(this.getInnerUserExtensions())).build();
+    return SensorReport.builder().type(this.type != null ? URI.create(Objects.requireNonNull(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), preference.getCbvFormat().name()))) : null).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsExpected(this.getDeviceID(), preference.getEpcFormat().name())).deviceMetadata(EPCFormatUtil.getEpcAsExpected(this.getDeviceMetadata(), preference.getEpcFormat().name())).rawData(EPCFormatUtil.getEpcAsExpected(this.getRawData(), preference.getEpcFormat().name())).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).coordinateReferenceSystem(this.getCoordinateReferenceSystem()).bizRules(this.getBizRules()).userExtensions(EventConvertor.getCoreModelUserExtensions(this.getUserExtensions())).innerUserExtensions(EventConvertor.getCoreModelUserExtensions(this.getInnerUserExtensions())).build();
   }
 
   @Override
   public SensorReport getCoreModel(final FormatPreference preference, final List<Object> context) {
     final String epcFormat = preference.getEpcFormat() != null ? preference.getEpcFormat().name() : EPCFormat.Always_GS1_Digital_Link.name();
-    return SensorReport.builder().type(this.type != null ? URI.create(Objects.requireNonNull(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), preference.getCbvFormat().name(), context))) : null).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsExpected(this.getDeviceID(), preference.getEpcFormat().name(), context)).deviceMetadata(EPCFormatUtil.getEpcAsExpected(this.getDeviceMetadata(), preference.getEpcFormat().name(), context)).rawData(EPCFormatUtil.getEpcAsExpected(this.getRawData(), preference.getEpcFormat().name(), context)).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).userExtensions(EventConvertor.getCoreModelUserExtensionsWithFormat(this.getUserExtensions(), epcFormat, context)).innerUserExtensions(EventConvertor.getCoreModelUserExtensionsWithFormat(this.getInnerUserExtensions(), epcFormat, context)).build();
+    return SensorReport.builder().type(this.type != null ? URI.create(Objects.requireNonNull(CBVFormatUtil.getCbvInExpectedFormat(this.getType(), preference.getCbvFormat().name(), context))) : null).exception(this.exception).deviceID(EPCFormatUtil.getEpcAsExpected(this.getDeviceID(), preference.getEpcFormat().name(), context)).deviceMetadata(EPCFormatUtil.getEpcAsExpected(this.getDeviceMetadata(), preference.getEpcFormat().name(), context)).rawData(EPCFormatUtil.getEpcAsExpected(this.getRawData(), preference.getEpcFormat().name(), context)).dataProcessingMethod(this.getDataProcessingMethod()).time(this.getTime()).microorganism(this.getMicroorganism()).chemicalSubstance(this.getChemicalSubstance()).value(this.getValue()).component(this.getComponent()).stringValue(this.getStringValue()).booleanValue(this.getBooleanValue()).hexBinaryValue(this.getHexBinaryValue()).uriValue(this.getUriValue()).minValue(this.getMinValue()).maxValue(this.getMaxValue()).meanValue(this.getMeanValue()).sDev(this.getSDev()).percRank(this.getPercRank()).percValue(this.getPercValue()).uom(this.getUom()).coordinateReferenceSystem(this.getCoordinateReferenceSystem()).bizRules(this.getBizRules()).userExtensions(EventConvertor.getCoreModelUserExtensionsWithFormat(this.getUserExtensions(), epcFormat, context)).innerUserExtensions(EventConvertor.getCoreModelUserExtensionsWithFormat(this.getInnerUserExtensions(), epcFormat, context)).build();
   }
 
   public CbvES getType() {
@@ -301,6 +305,22 @@ public class SensorReportES implements ESModel<SensorReport> {
     this.uom = uom;
   }
 
+  public String getCoordinateReferenceSystem() {
+    return this.coordinateReferenceSystem;
+  }
+
+  public void setCoordinateReferenceSystem(String coordinateReferenceSystem) {
+    this.coordinateReferenceSystem = coordinateReferenceSystem;
+  }
+
+  public String getBizRules() {
+    return this.bizRules;
+  }
+
+  public void setBizRules(String bizRules) {
+    this.bizRules = bizRules;
+  }
+
   public void setUserExtensions(List<Map<String, Object>> userExtensions) {
     this.userExtensions = userExtensions;
   }
@@ -381,6 +401,8 @@ public class SensorReportES implements ESModel<SensorReport> {
     Object this$uom = this.getUom();
     Object other$uom = other.getUom();
     if (this$uom == null ? other$uom != null : !this$uom.equals(other$uom)) return false;
+    if (!java.util.Objects.equals(this.getCoordinateReferenceSystem(), other.getCoordinateReferenceSystem())) return false;
+    if (!java.util.Objects.equals(this.getBizRules(), other.getBizRules())) return false;
     Object this$userExtensions = this.getUserExtensions();
     Object other$userExtensions = other.getUserExtensions();
     if (this$userExtensions == null ? other$userExtensions != null : !this$userExtensions.equals(other$userExtensions)) return false;
@@ -442,6 +464,8 @@ public class SensorReportES implements ESModel<SensorReport> {
     result = result * PRIME + ($uriValue == null ? 43 : $uriValue.hashCode());
     Object $uom = this.getUom();
     result = result * PRIME + ($uom == null ? 43 : $uom.hashCode());
+    result = result * PRIME + java.util.Objects.hashCode(this.getCoordinateReferenceSystem());
+    result = result * PRIME + java.util.Objects.hashCode(this.getBizRules());
     Object $userExtensions = this.getUserExtensions();
     result = result * PRIME + ($userExtensions == null ? 43 : $userExtensions.hashCode());
     Object $innerUserExtensions = this.getInnerUserExtensions();
@@ -451,7 +475,7 @@ public class SensorReportES implements ESModel<SensorReport> {
 
   @Override
   public String toString() {
-    return "SensorReportES(type=" + this.getType() + ", exception=" + this.getException() + ", deviceID=" + this.getDeviceID() + ", deviceMetadata=" + this.getDeviceMetadata() + ", rawData=" + this.getRawData() + ", dataProcessingMethod=" + this.getDataProcessingMethod() + ", time=" + this.getTime() + ", microorganism=" + this.getMicroorganism() + ", chemicalSubstance=" + this.getChemicalSubstance() + ", value=" + this.getValue() + ", component=" + this.getComponent() + ", stringValue=" + this.getStringValue() + ", booleanValue=" + this.getBooleanValue() + ", hexBinaryValue=" + this.getHexBinaryValue() + ", uriValue=" + this.getUriValue() + ", minValue=" + this.getMinValue() + ", maxValue=" + this.getMaxValue() + ", meanValue=" + this.getMeanValue() + ", sDev=" + this.getSDev() + ", percRank=" + this.getPercRank() + ", percValue=" + this.getPercValue() + ", uom=" + this.getUom() + ", userExtensions=" + this.getUserExtensions() + ", innerUserExtensions=" + this.getInnerUserExtensions() + ")";
+    return "SensorReportES(type=" + this.getType() + ", exception=" + this.getException() + ", deviceID=" + this.getDeviceID() + ", deviceMetadata=" + this.getDeviceMetadata() + ", rawData=" + this.getRawData() + ", dataProcessingMethod=" + this.getDataProcessingMethod() + ", time=" + this.getTime() + ", microorganism=" + this.getMicroorganism() + ", chemicalSubstance=" + this.getChemicalSubstance() + ", value=" + this.getValue() + ", component=" + this.getComponent() + ", stringValue=" + this.getStringValue() + ", booleanValue=" + this.getBooleanValue() + ", hexBinaryValue=" + this.getHexBinaryValue() + ", uriValue=" + this.getUriValue() + ", minValue=" + this.getMinValue() + ", maxValue=" + this.getMaxValue() + ", meanValue=" + this.getMeanValue() + ", sDev=" + this.getSDev() + ", percRank=" + this.getPercRank() + ", percValue=" + this.getPercValue() + ", uom=" + this.getUom() + ", coordinateReferenceSystem=" + this.getCoordinateReferenceSystem() + ", bizRules=" + this.getBizRules() + ", userExtensions=" + this.getUserExtensions() + ", innerUserExtensions=" + this.getInnerUserExtensions() + ")";
   }
 
   public SensorReportES(CbvES type, String exception, EpcES deviceID, EpcES deviceMetadata, EpcES rawData, URI dataProcessingMethod, OffsetDateTime time, URI microorganism, URI chemicalSubstance, Double value, String component, String stringValue, Boolean booleanValue, String hexBinaryValue, URI uriValue, Double minValue, Double maxValue, Double meanValue, Double sDev, Double percRank, Double percValue, String uom, List<Map<String, Object>> userExtensions, List<Map<String, Object>> innerUserExtensions) {

@@ -115,6 +115,26 @@ public interface StorageService {
     return tags;
   }
 
+  /** S3 and Azure Blob Storage reject an object with more than 10 tags. */
+  int MAX_OBJECT_TAGS = 10;
+
+  /**
+   * The tags of one event stored on its own (an event above 4 KB): the capture tags plus the event
+   * type, content type and index. The GS1-Extensions tag is left out: with it the event got 11
+   * tags and the upload failed ("Update failed"), and it stays on the capture document's object.
+   */
+  static Map<String, String> eventTags(final Map<String, String> captureTags, final String eventType, final String contentType, final int eventIndex) {
+    final Map<String, String> tags = new HashMap<>(captureTags);
+    tags.remove(Constants.GS1_EXTENSIONS);
+    tags.put(io.openepcis.constants.EPCIS.EVENT_TYPE, eventType);
+    tags.put("Content_Type", contentType);
+    tags.put("Event_Index", String.valueOf(eventIndex));
+    if (tags.size() > MAX_OBJECT_TAGS) {
+      throw new IllegalStateException("an event object would carry " + tags.size() + " tags, storage allows " + MAX_OBJECT_TAGS + ": " + tags.keySet());
+    }
+    return tags;
+  }
+
   default void publishToContext(
       final ObjectNodePublisher<ObjectNode> publisher,
       final CaptureContext context,
