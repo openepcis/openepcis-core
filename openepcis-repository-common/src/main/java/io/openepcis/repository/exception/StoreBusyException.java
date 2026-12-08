@@ -29,8 +29,13 @@ public class StoreBusyException extends EPCISException {
   private final Duration retryAfter;
 
   public StoreBusyException(final Duration retryAfter, final Throwable cause) {
-    super("The event store is busy. Please retry in " + Math.max(1, retryAfter.toSeconds()) + " seconds.", 503, cause);
+    super("The event store is busy. Please retry in " + seconds(retryAfter) + " seconds.", 503, cause);
     this.retryAfter = retryAfter;
+  }
+
+  /** Whole seconds, rounded up and at least one: the only form of delay Retry-After allows. */
+  public static long seconds(final Duration retryAfter) {
+    return Math.max(1, (retryAfter.toMillis() + 999) / 1000);
   }
 
   /** How long a client should wait before it asks again. */
