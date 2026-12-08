@@ -144,10 +144,7 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
     if (eventContentLength > 4096) {
       // Generate storage key for potential S3/Blob upload
       final String eventStorageKey = storageService.getEventStoragePath(this, cloudStorageConfig, eventIndex);
-      final Map<String, String> eventStorageTags = storageService.createCaptureTags(this);
-      eventStorageTags.put(EPCIS.EVENT_TYPE, node.get(EPCIS.TYPE).asText());
-      eventStorageTags.put("Content_Type", getContentType());
-      eventStorageTags.put("Event_Index", String.valueOf(eventIndex));
+      final Map<String, String> eventStorageTags = StorageService.eventTags(storageService.createCaptureTags(this), node.get(EPCIS.TYPE).asText(), getContentType(), eventIndex);
       Log.debug(String.format("Event size is above >4kb : %s so upload to StorageService and access from there, key : %s", eventContentLength, eventStorageKey));
       final DocumentCaptureMessage documentCaptureMessage = new DocumentCaptureMessage(captureId, createdAt, finishedAt.get(), getFinishedAt().get() == null, getThrowableRef().get().isEmpty(), getCaptureErrorBehaviour(), OffsetDateTime.now(), eventIndex, getStorageBucket(), getStorageKey(), cloudStorageConfig.bucket(), eventStorageKey, eventStorageTags, getMetadata().get(), eventIDsFor(node), new ArrayList<>());
       documentCaptureMessage.setTraceId(traceId);

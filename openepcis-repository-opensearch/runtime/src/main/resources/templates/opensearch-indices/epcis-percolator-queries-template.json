@@ -1299,6 +1299,14 @@
                 "type": "keyword",
                 "store": true
               },
+              "coordinateReferenceSystem": {
+                "type": "keyword",
+                "store": true
+              },
+              "bizRules": {
+                "type": "keyword",
+                "store": true
+              },
               "uriValue": {
                 "type": "keyword",
                 "store": true
