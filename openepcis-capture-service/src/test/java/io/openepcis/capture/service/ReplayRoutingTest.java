@@ -97,12 +97,25 @@ class ReplayRoutingTest {
   }
 
   @Test
-  @DisplayName("the same tenant under another capture: a replay, no error")
-  void sameTenantIsAReplay() {
+  @DisplayName("the same tenant under another capture: a duplicate, reported at its place")
+  void sameTenantIsADuplicate() {
     final Map<String, Object> metadata = metadata("acme");
-    assertEquals(List.of(), check(stored("c1", 1, "acme"), metadata, "c2", 1));
-    assertEquals(Boolean.TRUE, metadata.get(CommonConstants.IS_DUPLICATE));
-    assertEquals(Boolean.TRUE, metadata.get(Constants.IS_REPLAY));
+    final List<InvalidEPCISEventInfo> invalid = check(stored("c1", 1, "acme"), metadata, "c2", 1);
+
+    assertEquals(1, invalid.size());
+    assertEquals("Duplicate EPCIS Event", invalid.getFirst().getDetail());
+    assertEquals(List.of(1), invalid.getFirst().getSequenceInEPCISDoc());
+    assertNull(metadata.get(CommonConstants.IS_DUPLICATE));
+    assertNull(metadata.get(Constants.IS_REPLAY));
+  }
+
+  @Test
+  @DisplayName("another user of the same group is the same tenant: a duplicate")
+  void sameGroupOtherUserIsADuplicate() {
+    final Map<String, Object> metadata = new HashMap<>(Map.of(CommonConstants.CAPTURED_BY, Map.of("defaultGroup", "acme", "userID", "bob")));
+    final List<InvalidEPCISEventInfo> invalid = check(stored("c1", 1, "acme"), metadata, "c2", 1);
+    assertEquals(1, invalid.size());
+    assertEquals("Duplicate EPCIS Event", invalid.getFirst().getDetail());
   }
 
   @Test
