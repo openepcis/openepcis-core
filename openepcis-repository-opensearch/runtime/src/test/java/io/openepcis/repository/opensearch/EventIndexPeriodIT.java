@@ -182,7 +182,7 @@ class EventIndexPeriodIT {
   }
 
   @Test
-  @DisplayName("the startup check refuses a store that still holds indices of the other period")
+  @DisplayName("the startup check refuses open indices of the other period and lets closed ones be")
   void theStartupCheckRefusesMixedPeriods() throws IOException {
     final EventIndexLayoutCheck check = new EventIndexLayoutCheck();
     check.client = client;
@@ -193,6 +193,9 @@ class EventIndexPeriodIT {
     try {
       final IllegalStateException refused = assertThrows(IllegalStateException.class, () -> check.onStart(null));
       assertTrue(refused.getMessage().contains("epcis-event-2025-11"), refused.getMessage());
+      // closed, as a migration leaves the old indices for a fallback: no longer in the way
+      client.indices().close(c -> c.index("epcis-event-2025-11"));
+      check.onStart(null);
     } finally {
       client.indices().delete(d -> d.index("epcis-event-2025-11"));
     }

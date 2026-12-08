@@ -37,6 +37,9 @@ import org.opensearch.client.opensearch.cat.indices.IndicesRecord;
  * without any error. Hence the check: the events are reindexed into the indices of the new period
  * first, and only then is the period changed.
  *
+ * <p>Closed indices are left out: they take no writes and answer no search, so the indices of
+ * the old period can stay, closed, as the fallback of a migration until it has proven itself.
+ *
  * <p>A store that cannot be asked at startup is only logged: the repository then fails on its own
  * first call, with the store's own error.
  */
@@ -57,7 +60,12 @@ public class EventIndexLayoutCheck {
     final EventIndexPeriod period = configuration.epcis().event().indexPeriod();
     final List<String> indices;
     try {
-      indices = client.cat().indices(c -> c.index(prefix + "-*")).valueBody().stream().map(IndicesRecord::index).toList();
+      // a closed index takes no writes and answers no search, so it cannot hold a second copy
+      // that anyone sees: the monthly indices of a migration stay closed as its fallback
+      indices = client.cat().indices(c -> c.index(prefix + "-*")).valueBody().stream()
+          .filter(record -> !"close".equals(record.status()))
+          .map(IndicesRecord::index)
+          .toList();
     } catch (Exception unreachable) {
       log.warn("could not list the event indices to check their period ({}): {}", period, unreachable.toString());
       return;
