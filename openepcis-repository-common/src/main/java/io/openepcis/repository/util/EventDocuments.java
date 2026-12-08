@@ -24,7 +24,6 @@ import io.openepcis.repository.model.CbvES;
 import io.openepcis.repository.model.EPCISEventES;
 import io.openepcis.repository.model.ErrorDeclarationES;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -76,9 +75,8 @@ public final class EventDocuments {
     }
   }
 
-  public static String indexName(final String indexPrefix, final OffsetDateTime eventTime) {
-    final OffsetDateTime utc = eventTime.withOffsetSameInstant(ZoneOffset.UTC);
-    return indexPrefix + "-" + utc.getYear() + "-" + String.format("%02d", utc.getMonthValue());
+  public static String indexName(final String indexPrefix, final EventIndexPeriod period, final OffsetDateTime eventTime) {
+    return period.indexName(indexPrefix, eventTime);
   }
   /**
    * Whether the stored event became known to a tenant in this capture, and so is news for that

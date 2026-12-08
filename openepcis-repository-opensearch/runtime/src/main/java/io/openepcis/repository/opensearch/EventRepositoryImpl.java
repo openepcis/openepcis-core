@@ -202,7 +202,7 @@ public class EventRepositoryImpl implements EventRepository {
 
   @Override
   public String eventIndexName(final OffsetDateTime eventTime) {
-    return EventDocuments.indexName(configService.epcis().event().index(), eventTime);
+    return EventDocuments.indexName(configService.epcis().event().index(), configService.epcis().event().indexPeriod(), eventTime);
   }
 
   /**

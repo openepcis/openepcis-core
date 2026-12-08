@@ -54,6 +54,13 @@ public interface RepositoryConfiguration {
 
     Pit pit();
 
+    /**
+     * What a client that met an overloaded event store is told to wait before it asks again
+     * ({@code Retry-After} of the 503), e.g. {@code 5s}.
+     */
+    @WithDefault("5s")
+    java.time.Duration storeBusyRetryAfter();
+
     /** How the query path uses OpenSearch points in time (see PitPaginationProvider). */
     interface Pit {
       /**
@@ -77,6 +84,14 @@ public interface RepositoryConfiguration {
 
     interface Event {
       String index();
+
+      /**
+       * The period one event index covers, {@code month} or {@code year} (see EventIndexPeriod).
+       * Changing it on a store that holds events needs their indices reindexed first: the
+       * startup check refuses a store whose event indices follow another period.
+       */
+      @WithDefault("month")
+      io.openepcis.repository.util.EventIndexPeriod indexPeriod();
     }
 
     interface Query {

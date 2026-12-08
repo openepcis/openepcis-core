@@ -109,6 +109,7 @@ class EventDocumentIdIT {
 
     final RepositoryConfiguration config = mock(RepositoryConfiguration.class, RETURNS_DEEP_STUBS);
     when(config.epcis().event().index()).thenReturn("epcis-event");
+    when(config.epcis().event().indexPeriod()).thenReturn(io.openepcis.repository.util.EventIndexPeriod.MONTH);
     repository = new EventRepositoryImpl(config, null);
     repository.superUserAsyncClient = new OpenSearchAsyncClient(transport);
     final ContextAwareOpenSearchClient contextAware = mock(ContextAwareOpenSearchClient.class);
