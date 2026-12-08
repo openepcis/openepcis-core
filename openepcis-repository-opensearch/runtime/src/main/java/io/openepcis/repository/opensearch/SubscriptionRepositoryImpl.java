@@ -90,7 +90,7 @@ public class SubscriptionRepositoryImpl implements SubscriptionRepository {
     final NamedQuerySubscriptionES namedQuerySubscriptionES = new NamedQuerySubscriptionES(namedQuerySubscription);
     String userID = subscriptionContext.getUserId();
     namedQuerySubscriptionES.setMetadata(MetadataES.builder().capturedBy(List.of(CapturedByES.builder().timestamp(namedQuerySubscription.getCreatedAt()).userID(userID).defaultGroup(subscriptionContext.getDefaultGroup()).build())).build());
-    final IndexRequest<NamedQuerySubscriptionES> request = new IndexRequest.Builder<NamedQuerySubscriptionES>().index(RollingIndexUtil.getIndexName(configService.epcis().subscription().index(), subscriptionContext.getDefaultGroup())).id(namedQuerySubscription.getSubscriptionID().toString()).document(namedQuerySubscriptionES).build();
+    final IndexRequest<NamedQuerySubscriptionES> request = new IndexRequest.Builder<NamedQuerySubscriptionES>().index(RollingIndexUtil.getIndexName(configService.epcis().subscription().index(), subscriptionContext.getDefaultGroup())).id(namedQuerySubscription.getSubscriptionID().toString()).document(namedQuerySubscriptionES).refresh(EventRepositoryImpl.WRITE_REFRESH).build();
     try {
       return Uni.createFrom().completionStage(superUserAsyncClient.index(request)).map(indexResponse -> {
         log.info("Query Saved in ES: {} with id : {} ", configService.epcis().subscription().index(), indexResponse.id());

@@ -411,6 +411,11 @@ public class QueryRepositoryImpl implements QueryRepository {
     /**
      * Stores the named query to OpenSearch and returns the generated document id.
      *
+     * <p>Written with {@link EventRepositoryImpl#WRITE_REFRESH}, like its percolator and every
+     * delete of a query or subscription: a query is read back by name with a search, and a client
+     * that creates a query and then subscribes to it or reads it got 404 until the next refresh.
+     * Query writes are rare, so waiting for the next scheduled refresh costs nothing that matters.
+     *
      * @param namedQueryMetaData query details
      * @return new document id
      */
@@ -426,7 +431,7 @@ public class QueryRepositoryImpl implements QueryRepository {
             metaData.setMetadata(MetadataES.builder().capturedBy(List.of(CapturedByES.builder().timestamp(metaData.getCreatedAt()).userID(userID).defaultGroup(defaultGroup).build())).build());
             // Determine the index name based on configuration and default group.
             final String indexName = RollingIndexUtil.getIndexName(configService.epcis().query().index(), defaultGroup);
-            final IndexRequest<NamedQueryMetaDataES> indexRequest = new IndexRequest.Builder<NamedQueryMetaDataES>().index(indexName).document(metaData).build();
+            final IndexRequest<NamedQueryMetaDataES> indexRequest = new IndexRequest.Builder<NamedQueryMetaDataES>().index(indexName).document(metaData).refresh(EventRepositoryImpl.WRITE_REFRESH).build();
             // invoke the method to perform the indexing operation with retry logic if index not found
             return performIndexWithRetry(indexName, indexRequest);
         } catch (Exception exception) {
@@ -449,7 +454,7 @@ public class QueryRepositoryImpl implements QueryRepository {
             node.put("queryName", queryName);
             node.set("metadata", metadataNode);
             final String indexName = RollingIndexUtil.getIndexName(configService.epcis().streaming().subscription(), defaultGroup);
-            final IndexRequest<ObjectNode> indexRequest = new IndexRequest.Builder<ObjectNode>().index(indexName).id(documentId).document(node).build();
+            final IndexRequest<ObjectNode> indexRequest = new IndexRequest.Builder<ObjectNode>().index(indexName).id(documentId).document(node).refresh(EventRepositoryImpl.WRITE_REFRESH).build();
             // invoke the method to perform the indexing operation with retry logic if index not found
             return performIndexWithRetry(indexName, indexRequest);
         } catch (Exception e) {
@@ -757,7 +762,7 @@ public class QueryRepositoryImpl implements QueryRepository {
     @Override
     public Uni<Boolean> deleteStreamingQuery(String queryID) {
         final String defaultGroup = userDetailsExtractor.getDefaultGroup(securityIdentity);
-        DeleteRequest deleteRequest = new DeleteRequest.Builder().index(configService.epcis().streaming().subscription() + "-" + defaultGroup).id(queryID).build();
+        DeleteRequest deleteRequest = new DeleteRequest.Builder().index(configService.epcis().streaming().subscription() + "-" + defaultGroup).id(queryID).refresh(EventRepositoryImpl.WRITE_REFRESH).build();
         try {
             return Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().delete(deleteRequest)).chain(deleteResponse -> {
                 log.info("Deleted Percolator for query with queryID : {}", queryID);
@@ -784,7 +789,7 @@ public class QueryRepositoryImpl implements QueryRepository {
         try {
             final String defaultGroup = userDetailsExtractor.getDefaultGroup(securityIdentity);
             // SPI automatically injects JWT auth headers for default client
-            return Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().delete(DeleteRequest.of(b -> b.index(configService.epcis().query().index() + "-" + defaultGroup).id(queryID)))).chain(response -> {
+            return Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().delete(DeleteRequest.of(b -> b.index(configService.epcis().query().index() + "-" + defaultGroup).id(queryID).refresh(EventRepositoryImpl.WRITE_REFRESH)))).chain(response -> {
                 log.info("Query with id {} has been deleted successfully.", queryID);
                 return Uni.createFrom().item(true);
             });
