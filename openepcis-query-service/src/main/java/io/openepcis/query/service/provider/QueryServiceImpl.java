@@ -199,7 +199,6 @@ public class QueryServiceImpl implements QueryService {
   public Uni<QueryResult> getEventsByEPC(String epc, Optional<Integer> perPage, QueryContext context) {
     final Map<String, Object> params = context.getParams();
     if (params.containsKey("epc")) throw new QueryValidationException("Query param: epc not allowed here.");
-    params.remove(PER_PAGE);
     params.put("EPC", List.of(epc));
     return executeEventsQuery(context.getGs1Extensions().get(), perPage, params, context.getFormatPreference());
   }
@@ -207,13 +206,16 @@ public class QueryServiceImpl implements QueryService {
   @Override
   public Uni<QueryResult> getTopLevelByFieldName(String fieldName, String fieldValue, Optional<Integer> perPage, QueryContext context) {
     final Map<String, Object> params = context.getParams();
-    params.remove(PER_PAGE);
     if (params.containsKey(fieldName)) throw new QueryValidationException(String.format("Query param: %s not allowed here.", fieldName));
     params.put("EQ_" + fieldName, List.of(fieldValue));
     return executeEventsQuery(context.getGs1Extensions().get(), perPage, params, context.getFormatPreference());
   }
 
   private Uni<QueryResult> executeEventsQuery(Optional<String> userExtensionAsCSV, Optional<Integer> perPage, Map<String, Object> epcisQuery, FormatPreference preference) {
+    // Paging arrives as an argument; the request's copy of it is not a filter and would be
+    // validated as one. Removed here once, so that no endpoint can forget it.
+    epcisQuery.remove(PER_PAGE);
+    epcisQuery.remove(NEXT_PAGE_TOKEN);
     Map<String, Object> contextAsMap = buildContextAsMap(epcisQuery, userExtensionAsCSV);
     if (MapUtils.isNotEmpty(contextAsMap)) {
       epcisQuery.put(CONTEXT, contextAsMap);
