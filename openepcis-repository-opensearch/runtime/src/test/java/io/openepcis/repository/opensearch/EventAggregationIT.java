@@ -124,6 +124,7 @@ class EventAggregationIT {
 
     final RepositoryConfiguration config = mock(RepositoryConfiguration.class, RETURNS_DEEP_STUBS);
     when(config.epcis().event().index()).thenReturn("epcis-event");
+    when(config.epcis().event().indexPeriod()).thenReturn(io.openepcis.repository.util.EventIndexPeriod.MONTH);
     contextAware = mock(ContextAwareOpenSearchClient.class);
     when(contextAware.getAsyncClient()).thenReturn(new OpenSearchAsyncClient(transport));
     queries =

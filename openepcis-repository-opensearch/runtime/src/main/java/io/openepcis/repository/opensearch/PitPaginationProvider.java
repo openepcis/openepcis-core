@@ -68,8 +68,6 @@ import org.opensearch.client.opensearch.core.pit.PitDetail;
 import org.opensearch.client.opensearch.core.search.Hit;
 import org.opensearch.client.opensearch.core.search.HitsMetadata;
 import org.opensearch.client.opensearch.core.search.Pit;
-import org.opensearch.client.transport.TransportException;
-import org.opensearch.client.transport.httpclient5.ResponseException;
 
 /**
  * Pagination over OpenSearch with points in time (PIT), opened as late as possible and closed as
@@ -115,20 +113,10 @@ public class PitPaginationProvider {
   /** Retries of a PIT creation after the pool was found exhausted, with these pauses between. */
   static final long[] RELIEF_BACKOFF_MS = {100, 300, 1000};
 
-  /**
-   * Transforms OpenSearch TransportException/ResponseException into EPCISException preserving the
-   * HTTP status code (e.g. 403 Forbidden).
-   */
-  static final Function<Throwable, Throwable> TRANSPORT_EXCEPTION_MAPPER = throwable -> {
-    if (TransportException.class.isAssignableFrom(throwable.getClass())) {
-      final TransportException tpe = (TransportException) throwable;
-      if (tpe.getCause() != null && ResponseException.class.isAssignableFrom(tpe.getCause().getClass())) {
-        final ResponseException rpe = (ResponseException) tpe.getCause();
-        return new EPCISException(rpe.getMessage(), rpe.status(), rpe);
-      }
-    }
-    return throwable;
-  };
+  /** A failed OpenSearch call as the repository reports it (see {@link StoreFailures}). */
+  Throwable translate(final Throwable failure) {
+    return StoreFailures.translate(failure, configService.epcis().storeBusyRetryAfter());
+  }
 
   final RepositoryConfiguration configService;
   private final KeyValueRepository keyValueRepository;
@@ -252,7 +240,7 @@ public class PitPaginationProvider {
             return java.util.concurrent.CompletableFuture.<GetAllPitsResponse>failedStage(e);
           }
         })
-        .onFailure().transform(TRANSPORT_EXCEPTION_MAPPER)
+        .onFailure().transform(this::translate)
         .map(GetAllPitsResponse::pits);
   }
 
@@ -505,7 +493,7 @@ public class PitPaginationProvider {
                 return java.util.concurrent.CompletableFuture.<SearchResponse<T>>failedStage(e);
               }
             })
-            .onFailure().transform(TRANSPORT_EXCEPTION_MAPPER)
+            .onFailure().transform(provider::translate)
             .map(this::keepThePage)
             .onTermination().invoke((item, failure, cancelled) -> {
               if (failure != null || cancelled) {
@@ -705,7 +693,7 @@ public class PitPaginationProvider {
                 .subscribe().with(ok -> { }, err -> log.debug("closing a PIT created after cancellation failed", err)));
           }
         })
-        .onFailure().transform(TRANSPORT_EXCEPTION_MAPPER)
+        .onFailure().transform(this::translate)
         .onFailure().recoverWithUni(t -> {
           if (!isPitPoolExhausted(t)) {
             meterRegistry.counter("openepcis_pit_create_failed_total", "reason", "other").increment();

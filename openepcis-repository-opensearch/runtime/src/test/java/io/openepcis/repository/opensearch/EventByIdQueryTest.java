@@ -39,6 +39,7 @@ class EventByIdQueryTest {
   void anEventIsFoundByItsIdWhoeverCapturedIt() {
     final RepositoryConfiguration config = mock(RepositoryConfiguration.class, RETURNS_DEEP_STUBS);
     when(config.epcis().event().index()).thenReturn("epcis-event");
+    when(config.epcis().event().indexPeriod()).thenReturn(io.openepcis.repository.util.EventIndexPeriod.MONTH);
     final QueryRepositoryImpl repository = new QueryRepositoryImpl(new ObjectMapper(), null, config, null, null, null, null);
     final SearchRequest request = repository.getSearchRequestForFetchEvents("ni:///sha-256;abc?ver=CBV2.0", "platform");
 

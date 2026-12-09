@@ -164,7 +164,7 @@ public class QueryRepositoryImpl implements QueryRepository {
                         return CompletableFuture.<SearchResponse<JsonData>>failedStage(e);
                     }
                 })
-                .onFailure().transform(PitPaginationProvider.TRANSPORT_EXCEPTION_MAPPER)
+                .onFailure().transform(pitPaginationProvider::translate)
                 .map(response -> {
                     requireAllShards(response.shards(), "the event aggregation");
                     return aggregationResult(response, groupBy, size);
