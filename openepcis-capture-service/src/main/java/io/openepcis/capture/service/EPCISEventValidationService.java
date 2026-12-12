@@ -48,7 +48,9 @@ import io.openepcis.validation.rule.RuleContext;
 import io.opentelemetry.api.baggage.Baggage;
 import io.smallrye.mutiny.Uni;
 import io.smallrye.mutiny.infrastructure.Infrastructure;
+import jakarta.ws.rs.core.Response;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -156,6 +158,7 @@ public class EPCISEventValidationService {
               // conversion runs here, so such an event is refused like any invalid one.
               final Optional<String> unconvertible =
                   whyDigitalLinksFail(eventNode)
+                      .or(() -> Gs1CheckDigits.whyCheckDigitsFail(eventNode))
                       .or(() -> whyClassLevelIdentifiersFail(eventNode, contextAsMap));
               if (unconvertible.isPresent()) {
                 log.error("Rejecting event: {} (captureID={}, eventIndex={})",
@@ -506,10 +509,46 @@ public class EPCISEventValidationService {
       int eventIndex,
       final List<InvalidEPCISEventInfo> invalidEventInfoList,
       final String tenant) {
-    return matchErroneousEvent(queryRepository, eventNode, eventIndex, invalidEventInfoList, tenant)
+    return matchErroneousEvent(queryRepository, eventNode, eventIndex, invalidEventInfoList, tenant, ORIGINAL_WAIT)
         .chain(
             ignored ->
                 checkErrorDeclaration(eventNode, eventIDs, eventIndex, invalidEventInfoList, tenant));
+  }
+
+  /**
+   * How long a declaration waits for its original to become searchable. A document may carry the
+   * original and its declaration together (EPCIS 2.0, 7.4.1.2 does not forbid it, GS1's examples
+   * do it); both run through capture at once, and the original is not in the index yet when the
+   * declaration looks for it. The wait applies only while nothing is found.
+   */
+  static final Duration ORIGINAL_WAIT = Duration.ofSeconds(15);
+
+  /** The same-content events, looked up again with a back-off until one is found or time is up. */
+  static Uni<List<EPCISEvent>> sameContentEvents(
+      final QueryRepository queryRepository, final String tenant, final String hash, final Duration wait) {
+    final Uni<List<EPCISEvent>> lookup =
+        Uni.createFrom()
+            .deferred(() -> queryRepository.getTenantEventsByHash(tenant, hash))
+            .map(sameContent -> sameContent == null ? List.<EPCISEvent>of() : sameContent);
+    if (wait.isZero()) {
+      return lookup;
+    }
+    return lookup
+        .onItem()
+        .transformToUni(found -> found.isEmpty() ? Uni.createFrom().<List<EPCISEvent>>failure(new OriginalNotYetFound()) : Uni.createFrom().item(found))
+        .onFailure(OriginalNotYetFound.class)
+        .retry()
+        .withBackOff(Duration.ofMillis(250), Duration.ofSeconds(2))
+        .expireIn(wait.toMillis())
+        .onFailure(OriginalNotYetFound.class)
+        .recoverWithItem(List.of());
+  }
+
+  /** Nothing with the declaration's content yet; a reason to look again, never reported. */
+  private static final class OriginalNotYetFound extends RuntimeException {
+    OriginalNotYetFound() {
+      super(null, null, false, false);
+    }
   }
 
   static Uni<List<InvalidEPCISEventInfo>> matchErroneousEvent(
@@ -517,14 +556,13 @@ public class EPCISEventValidationService {
       final ObjectNode eventNode,
       final int eventIndex,
       final List<InvalidEPCISEventInfo> invalidEventInfoList,
-      final String tenant) {
+      final String tenant,
+      final Duration originalWait) {
     final String hash = eventNode.path(Constants.HASH).asText("");
     final String declaredID =
         eventNode.hasNonNull(Constants.EVENT_ID) ? eventNode.get(Constants.EVENT_ID).asText() : null;
     log.info("Validating error declaration (eventID {}, hash {})", declaredID, hash);
-    return queryRepository
-        .getTenantEventsByHash(tenant, hash)
-        .map(sameContent -> sameContent == null ? List.<EPCISEvent>of() : sameContent)
+    return sameContentEvents(queryRepository, tenant, hash, originalWait)
         .chain(
             sameContent -> {
               // One declaration per event: it is stored under the event's hash with a qualifier
@@ -713,6 +751,7 @@ public class EPCISEventValidationService {
     final Set<String> uniqueHashes = new HashSet<>();
     final List<Integer> twiceInDocument = new ArrayList<>();
     final List<Integer> storedIndexes = new ArrayList<>();
+    final List<Integer> capturedBefore = new ArrayList<>();
     final CapturedByES capturedByES =
         new ObjectMapper()
             .convertValue(metadata.get(CommonConstants.CAPTURED_BY), CapturedByES.class);
@@ -799,7 +838,7 @@ public class EPCISEventValidationService {
                 } else {
                   // the same tenant captured this content before: a duplicate, as it always was
                   log.debug("Duplicate of a stored EPCIS event by the same tenant at index : {}", storedIndexes);
-                  twiceInDocument.addAll(storedIndexes);
+                  capturedBefore.addAll(storedIndexes);
                 }
               }
 
@@ -812,6 +851,17 @@ public class EPCISEventValidationService {
                         400,
                         "Duplicate EPCIS Event",
                         twiceInDocument));
+              }
+              if (!capturedBefore.isEmpty()) {
+                // the event exists already: a conflict with the stored one (409), which POST /events
+                // answers as ResourceAlreadyExistsException
+                invalidEPCISEventInfoList.add(
+                    new InvalidEPCISEventInfo(
+                        CommonConstants.CAPTURE_VALIDATION_EXCEPTION,
+                        CommonConstants.VALIDATION_FAILED,
+                        Response.Status.CONFLICT.getStatusCode(),
+                        "Duplicate EPCIS Event",
+                        capturedBefore));
               }
             })
         .replaceWithVoid();
@@ -884,15 +934,10 @@ public class EPCISEventValidationService {
                   notInThisDocument.stream()
                       .filter(id -> known == null || !known.contains(id))
                       .collect(Collectors.toList());
+              // EPCIS 2.0 (7.4.1.2) only names the corrective events; it does not ask that they
+              // exist when the declaration is captured, and they often follow it later
               if (CollectionUtils.isNotEmpty(missing)) {
-                log.info("EventIDs of missing corrective EPCIS events: {}", missing);
-                invalidEPCISEventInfoList.add(
-                    new InvalidEPCISEventInfo(
-                        CommonConstants.CAPTURE_VALIDATION_EXCEPTION,
-                        CommonConstants.VALIDATION_FAILED,
-                        400,
-                        "EventIDs of missing corrective EPCIS events: " + missing,
-                        List.of(eventIndex)));
+                log.info("Corrective EPCIS events not captured yet: {}", missing);
               }
               return invalidEPCISEventInfoList;
             });

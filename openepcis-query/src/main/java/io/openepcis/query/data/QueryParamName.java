@@ -151,7 +151,7 @@ public enum QueryParamName {
   EQ_readPoint(
       OperatorType.EQ,
       ValueType.STRING_LIST,
-      Map.of("readPoint.id.asCaptured", "", "readPoint.id.asURN", "", "readPoint.id.asURI", ""),
+      Map.of("readPoint.id.asCaptured", "", "readPoint.id.canonicalDL", "", "readPoint.id.asURN", "", "readPoint.id.asURI", ""),
       false,
       false,
       false,
@@ -170,7 +170,7 @@ public enum QueryParamName {
       OperatorType.EQ,
       ValueType.STRING_LIST,
       Map.of(
-          "bizLocation.id.asCaptured", "", "bizLocation.id.asURN", "", "bizLocation.id.asURI", ""),
+          "bizLocation.id.asCaptured", "", "bizLocation.id.canonicalDL", "", "bizLocation.id.asURN", "", "bizLocation.id.asURI", ""),
       false,
       false,
       false,
@@ -273,7 +273,11 @@ public enum QueryParamName {
           "",
           "epcList.asCaptured",
           "",
+          "epcList.canonicalDL",
+          "",
           "childEPCs.asCaptured",
+          "",
+          "childEPCs.canonicalDL",
           ""),
       false,
       false,
@@ -283,7 +287,7 @@ public enum QueryParamName {
   MATCH_parentID(
       OperatorType.MATCH,
       ValueType.STRING_LIST,
-      Map.of("parentID.asURN", "", "parentID.asURI", "", "parentID.asCaptured", ""),
+      Map.of("parentID.asURN", "", "parentID.asURI", "", "parentID.asCaptured", "", "parentID.canonicalDL", ""),
       false,
       false,
       false,
@@ -292,7 +296,7 @@ public enum QueryParamName {
   MATCH_inputEPC(
       OperatorType.MATCH,
       ValueType.STRING_LIST,
-      Map.of("inputEPCList.asURN", "", "inputEPCList.asURI", "", "inputEPCList.asCaptured", ""),
+      Map.of("inputEPCList.asURN", "", "inputEPCList.asURI", "", "inputEPCList.asCaptured", "", "inputEPCList.canonicalDL", ""),
       false,
       false,
       false,
@@ -301,7 +305,7 @@ public enum QueryParamName {
   MATCH_outputEPC(
       OperatorType.MATCH,
       ValueType.STRING_LIST,
-      Map.of("outputEPCList.asURN", "", "outputEPCList.asURI", "", "outputEPCList.asCaptured", ""),
+      Map.of("outputEPCList.asURN", "", "outputEPCList.asURI", "", "outputEPCList.asCaptured", "", "outputEPCList.canonicalDL", ""),
       false,
       false,
       false,
@@ -323,10 +327,15 @@ public enum QueryParamName {
           Map.entry("inputEPCList.asURI", ""),
           Map.entry("outputEPCList.asURI", ""),
           Map.entry("epcList.asCaptured", ""),
+          Map.entry("epcList.canonicalDL", ""),
           Map.entry("childEPCs.asCaptured", ""),
+          Map.entry("childEPCs.canonicalDL", ""),
           Map.entry("parentID.asCaptured", ""),
+          Map.entry("parentID.canonicalDL", ""),
           Map.entry("inputEPCList.asCaptured", ""),
+          Map.entry("inputEPCList.canonicalDL", ""),
           Map.entry("outputEPCList.asCaptured", ""),
+          Map.entry("outputEPCList.canonicalDL", ""),
           Map.entry("epcClass.asURN", ""),
           Map.entry("quantityList.epcClass.asURN", "quantityList"),
           Map.entry("childQuantityList.epcClass.asURN", "childQuantityList"),
@@ -334,8 +343,11 @@ public enum QueryParamName {
           Map.entry("quantityList.epcClass.asURI", "quantityList"),
           Map.entry("childQuantityList.epcClass.asURI", "childQuantityList"),
           Map.entry("epcClass.asCaptured", ""),
+          Map.entry("epcClass.canonicalDL", ""),
           Map.entry("quantityList.epcClass.asCaptured", "quantityList"),
+          Map.entry("quantityList.epcClass.canonicalDL", "quantityList"),
           Map.entry("childQuantityList.epcClass.asCaptured", "childQuantityList"),
+          Map.entry("childQuantityList.epcClass.canonicalDL", "childQuantityList"),
           // a lot appears in a TransformationEvent only through its input and output quantities;
           // without these GET /epcs/{lot}/events found nothing for a lot MATCH_anyEPCClass finds
           Map.entry("inputQuantityList.epcClass.asURN", "inputQuantityList"),
@@ -343,7 +355,9 @@ public enum QueryParamName {
           Map.entry("inputQuantityList.epcClass.asURI", "inputQuantityList"),
           Map.entry("outputQuantityList.epcClass.asURI", "outputQuantityList"),
           Map.entry("inputQuantityList.epcClass.asCaptured", "inputQuantityList"),
-          Map.entry("outputQuantityList.epcClass.asCaptured", "outputQuantityList")),
+          Map.entry("inputQuantityList.epcClass.canonicalDL", "inputQuantityList"),
+          Map.entry("outputQuantityList.epcClass.asCaptured", "outputQuantityList"),
+          Map.entry("outputQuantityList.epcClass.canonicalDL", "outputQuantityList")),
       false,
       false,
       false,
@@ -359,18 +373,23 @@ public enum QueryParamName {
           Map.entry("parentID.asURN", ""),
           Map.entry("parentID.asURI", ""),
           Map.entry("parentID.asCaptured", ""),
+          Map.entry("parentID.canonicalDL", ""),
           Map.entry("epcList.asURN", ""),
           Map.entry("epcList.asURI", ""),
           Map.entry("epcList.asCaptured", ""),
+          Map.entry("epcList.canonicalDL", ""),
           Map.entry("childEPCs.asURN", ""),
           Map.entry("childEPCs.asURI", ""),
           Map.entry("childEPCs.asCaptured", ""),
+          Map.entry("childEPCs.canonicalDL", ""),
           Map.entry("inputEPCList.asURN", ""),
           Map.entry("inputEPCList.asURI", ""),
           Map.entry("inputEPCList.asCaptured", ""),
+          Map.entry("inputEPCList.canonicalDL", ""),
           Map.entry("outputEPCList.asURN", ""),
           Map.entry("outputEPCList.asURI", ""),
-          Map.entry("outputEPCList.asCaptured", "")),
+          Map.entry("outputEPCList.asCaptured", ""),
+          Map.entry("outputEPCList.canonicalDL", "")),
       false,
       false,
       false,
@@ -390,7 +409,11 @@ public enum QueryParamName {
           "childQuantityList",
           "quantityList.epcClass.asCaptured",
           "quantityList",
+          "quantityList.epcClass.canonicalDL",
+          "quantityList",
           "childQuantityList.epcClass.asCaptured",
+          "childQuantityList",
+          "childQuantityList.epcClass.canonicalDL",
           "childQuantityList"),
       false,
       false,
@@ -406,6 +429,8 @@ public enum QueryParamName {
           "inputQuantityList.epcClass.asURI",
           "inputQuantityList",
           "inputQuantityList.epcClass.asCaptured",
+          "inputQuantityList",
+          "inputQuantityList.epcClass.canonicalDL",
           "inputQuantityList"),
       false,
       false,
@@ -421,6 +446,8 @@ public enum QueryParamName {
           "outputQuantityList.epcClass.asURI",
           "outputQuantityList",
           "outputQuantityList.epcClass.asCaptured",
+          "outputQuantityList",
+          "outputQuantityList.epcClass.canonicalDL",
           "outputQuantityList"),
       false,
       false,
@@ -440,9 +467,13 @@ public enum QueryParamName {
           Map.entry("inputQuantityList.epcClass.asURI", "inputQuantityList"),
           Map.entry("outputQuantityList.epcClass.asURI", "outputQuantityList"),
           Map.entry("quantityList.epcClass.asCaptured", "quantityList"),
+          Map.entry("quantityList.epcClass.canonicalDL", "quantityList"),
           Map.entry("childQuantityList.epcClass.asCaptured", "childQuantityList"),
+          Map.entry("childQuantityList.epcClass.canonicalDL", "childQuantityList"),
           Map.entry("inputQuantityList.epcClass.asCaptured", "inputQuantityList"),
-          Map.entry("outputQuantityList.epcClass.asCaptured", "outputQuantityList")),
+          Map.entry("inputQuantityList.epcClass.canonicalDL", "inputQuantityList"),
+          Map.entry("outputQuantityList.epcClass.asCaptured", "outputQuantityList"),
+          Map.entry("outputQuantityList.epcClass.canonicalDL", "outputQuantityList")),
       false,
       false,
       false,
@@ -451,7 +482,11 @@ public enum QueryParamName {
   EQ_quantity(
       OperatorType.EQ,
       ValueType.LONG,
-      Map.of("quantityList.quantity", "quantityList"),
+      Map.of(
+          "quantityList.quantity", "quantityList",
+          "childQuantityList.quantity", "childQuantityList",
+          "inputQuantityList.quantity", "inputQuantityList",
+          "outputQuantityList.quantity", "outputQuantityList"),
       false,
       false,
       false,
@@ -460,7 +495,11 @@ public enum QueryParamName {
   EQ_quantity_uom(
       OperatorType.EQ,
       ValueType.PAIR,
-      Map.of("quantityList.uom", "quantityList.quantity"),
+      Map.of(
+          "quantityList.uom", "quantityList.quantity",
+          "childQuantityList.uom", "childQuantityList.quantity",
+          "inputQuantityList.uom", "inputQuantityList.quantity",
+          "outputQuantityList.uom", "outputQuantityList.quantity"),
       false,
       true,
       "^EQ_quantity_[A-Z0-9]{2,4}$",
@@ -470,7 +509,11 @@ public enum QueryParamName {
   GT_quantity(
       OperatorType.GT,
       ValueType.LONG,
-      Map.of("quantityList.quantity", "quantityList"),
+      Map.of(
+          "quantityList.quantity", "quantityList",
+          "childQuantityList.quantity", "childQuantityList",
+          "inputQuantityList.quantity", "inputQuantityList",
+          "outputQuantityList.quantity", "outputQuantityList"),
       false,
       false,
       false,
@@ -479,7 +522,11 @@ public enum QueryParamName {
   GT_quantity_uom(
       OperatorType.GT,
       ValueType.PAIR,
-      Map.of("quantityList.uom", "quantityList.quantity"),
+      Map.of(
+          "quantityList.uom", "quantityList.quantity",
+          "childQuantityList.uom", "childQuantityList.quantity",
+          "inputQuantityList.uom", "inputQuantityList.quantity",
+          "outputQuantityList.uom", "outputQuantityList.quantity"),
       false,
       true,
       "^GT_quantity_[A-Z0-9]{2,4}$",
@@ -489,7 +536,11 @@ public enum QueryParamName {
   GE_quantity(
       OperatorType.GE,
       ValueType.LONG,
-      Map.of("quantityList.quantity", "quantityList"),
+      Map.of(
+          "quantityList.quantity", "quantityList",
+          "childQuantityList.quantity", "childQuantityList",
+          "inputQuantityList.quantity", "inputQuantityList",
+          "outputQuantityList.quantity", "outputQuantityList"),
       false,
       false,
       false,
@@ -498,7 +549,11 @@ public enum QueryParamName {
   GE_quantity_uom(
       OperatorType.GE,
       ValueType.PAIR,
-      Map.of("quantityList.uom", "quantityList.quantity"),
+      Map.of(
+          "quantityList.uom", "quantityList.quantity",
+          "childQuantityList.uom", "childQuantityList.quantity",
+          "inputQuantityList.uom", "inputQuantityList.quantity",
+          "outputQuantityList.uom", "outputQuantityList.quantity"),
       false,
       true,
       "^GE_quantity_[A-Z0-9]{2,4}$",
@@ -508,7 +563,11 @@ public enum QueryParamName {
   LT_quantity(
       OperatorType.LT,
       ValueType.LONG,
-      Map.of("quantityList.quantity", "quantityList"),
+      Map.of(
+          "quantityList.quantity", "quantityList",
+          "childQuantityList.quantity", "childQuantityList",
+          "inputQuantityList.quantity", "inputQuantityList",
+          "outputQuantityList.quantity", "outputQuantityList"),
       false,
       false,
       false,
@@ -517,7 +576,11 @@ public enum QueryParamName {
   LT_quantity_uom(
       OperatorType.LT,
       ValueType.PAIR,
-      Map.of("quantityList.uom", "quantityList.quantity"),
+      Map.of(
+          "quantityList.uom", "quantityList.quantity",
+          "childQuantityList.uom", "childQuantityList.quantity",
+          "inputQuantityList.uom", "inputQuantityList.quantity",
+          "outputQuantityList.uom", "outputQuantityList.quantity"),
       false,
       true,
       "^LT_quantity_[A-Z0-9]{2,4}$",
@@ -527,7 +590,11 @@ public enum QueryParamName {
   LE_quantity(
       OperatorType.LE,
       ValueType.LONG,
-      Map.of("quantityList.quantity", "quantityList"),
+      Map.of(
+          "quantityList.quantity", "quantityList",
+          "childQuantityList.quantity", "childQuantityList",
+          "inputQuantityList.quantity", "inputQuantityList",
+          "outputQuantityList.quantity", "outputQuantityList"),
       false,
       false,
       false,
@@ -536,7 +603,11 @@ public enum QueryParamName {
   LE_quantity_uom(
       OperatorType.LE,
       ValueType.PAIR,
-      Map.of("quantityList.uom", "quantityList.quantity"),
+      Map.of(
+          "quantityList.uom", "quantityList.quantity",
+          "childQuantityList.uom", "childQuantityList.quantity",
+          "inputQuantityList.uom", "inputQuantityList.quantity",
+          "outputQuantityList.uom", "outputQuantityList.quantity"),
       false,
       true,
       "^LE_quantity_[A-Z0-9]{2,4}$",
@@ -627,7 +698,7 @@ public enum QueryParamName {
           "sensorElementList.sensorReport.time",
           "sensorElementList.sensorReport",
           "sensorElementList.sensorMetadata.time",
-          "sensorElementList"),
+          "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -640,7 +711,7 @@ public enum QueryParamName {
           "sensorElementList.sensorReport.time",
           "sensorElementList.sensorReport",
           "sensorElementList.sensorMetadata.time",
-          "sensorElementList"),
+          "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -649,7 +720,7 @@ public enum QueryParamName {
   GE_startTime(
       OperatorType.GE,
       ValueType.DATE_TIME,
-      Map.of("sensorElementList.sensorMetadata.startTime", "sensorElementList"),
+      Map.of("sensorElementList.sensorMetadata.startTime", "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -658,7 +729,7 @@ public enum QueryParamName {
   LT_startTime(
       OperatorType.LT,
       ValueType.DATE_TIME,
-      Map.of("sensorElementList.sensorMetadata.startTime", "sensorElementList"),
+      Map.of("sensorElementList.sensorMetadata.startTime", "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -667,7 +738,7 @@ public enum QueryParamName {
   GE_endTime(
       OperatorType.GE,
       ValueType.DATE_TIME,
-      Map.of("sensorElementList.sensorMetadata.endTime", "sensorElementList"),
+      Map.of("sensorElementList.sensorMetadata.endTime", "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -676,7 +747,7 @@ public enum QueryParamName {
   LT_endTime(
       OperatorType.LT,
       ValueType.DATE_TIME,
-      Map.of("sensorElementList.sensorMetadata.endTime", "sensorElementList"),
+      Map.of("sensorElementList.sensorMetadata.endTime", "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -704,15 +775,19 @@ public enum QueryParamName {
           "sensorElementList.sensorReport.deviceID.asURN",
           "sensorElementList.sensorReport",
           "sensorElementList.sensorMetadata.deviceID.asURN",
-          "sensorElementList",
+          "sensorElementList.sensorMetadata",
           "sensorElementList.sensorReport.deviceID.asURI",
           "sensorElementList.sensorReport",
           "sensorElementList.sensorMetadata.deviceID.asURI",
-          "sensorElementList",
+          "sensorElementList.sensorMetadata",
           "sensorElementList.sensorReport.deviceID.asCaptured",
           "sensorElementList.sensorReport",
+          "sensorElementList.sensorReport.deviceID.canonicalDL",
+          "sensorElementList.sensorReport",
           "sensorElementList.sensorMetadata.deviceID.asCaptured",
-          "sensorElementList"),
+          "sensorElementList.sensorMetadata",
+          "sensorElementList.sensorMetadata.deviceID.canonicalDL",
+          "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -725,7 +800,7 @@ public enum QueryParamName {
           "sensorElementList.sensorReport.dataProcessingMethod",
           "sensorElementList.sensorReport",
           "sensorElementList.sensorMetadata.dataProcessingMethod",
-          "sensorElementList"),
+          "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -752,7 +827,7 @@ public enum QueryParamName {
   EQ_bizRules(
       OperatorType.EQ,
       ValueType.STRING_LIST,
-      Map.of("sensorElementList.sensorMetadata.bizRules", "sensorElementList"),
+      Map.of("sensorElementList.sensorMetadata.bizRules", "sensorElementList.sensorMetadata"),
       false,
       false,
       false,
@@ -1886,12 +1961,33 @@ public enum QueryParamName {
     this.nestedPath = nestedPath;
   }
 
+  private static final Map<String, QueryParamName> STANDARD_SPELLINGS =
+      Map.of(
+          "GE_errorDeclarationTime", GE_errorDeclaration_Time,
+          "LT_errorDeclarationTime", LT_errorDeclaration_Time);
+
+  /**
+   * The parameter of this exact name, or of its spelling in EPCIS 2.0 where ours differs
+   * (GE_errorDeclarationTime for GE_errorDeclaration_Time). Throws like {@link #valueOf} otherwise.
+   */
+  public static QueryParamName ofName(final String name) {
+    final QueryParamName spelledAsInTheStandard = STANDARD_SPELLINGS.get(name);
+    return spelledAsInTheStandard != null ? spelledAsInTheStandard : valueOf(name);
+  }
+
   public static QueryParamName parse(String queryParamName) {
     if (StringUtils.isEmpty(queryParamName)) {
       throw new QueryParameterException(ExceptionMessages.INVALID_QUERY_PARAMETER_NAME);
     }
 
     queryParamName = queryParamName.trim();
+
+    // EPCIS 2.0 (8.2.7.1) and its OpenAPI spell these GE_errorDeclarationTime and
+    // LT_errorDeclarationTime; query-schema.json has the underscore. Both are taken.
+    final QueryParamName spelledAsInTheStandard = STANDARD_SPELLINGS.get(queryParamName);
+    if (spelledAsInTheStandard != null) {
+      return spelledAsInTheStandard;
+    }
 
     if (queryParamName.equals(WD_bizLocation.name())
         || queryParamName.equals(WD_readPoint.name())) {

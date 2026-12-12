@@ -17,6 +17,7 @@ package io.openepcis.capture.context;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openepcis.capture.context.delegates.CaptureContextDelegation;
+import io.openepcis.model.epcis.exception.EPCISException;
 import io.openepcis.capture.context.delegates.EventCountEmitter;
 import io.openepcis.capture.context.delegates.ExceptionDelegate;
 import io.openepcis.capture.context.message.DocumentCaptureMessage;
@@ -93,11 +94,17 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
 
   @Override
   public boolean isProceed() {
-    return "PROCEED".equalsIgnoreCase(captureErrorBehaviour);
+    return CommonConstants.PROCEED.equalsIgnoreCase(captureErrorBehaviour);
   }
 
   @Override
   public void fail(Throwable throwable) {
+    if (throwable instanceof EPCISException) {
+      // a fault of the document: its message says what, a stack trace adds nothing
+      log.warn("capture {} failed: {}", getCaptureID(), throwable.getMessage());
+    } else {
+      log.warn("capture {} failed: {}", getCaptureID(), throwable, throwable);
+    }
     throwableRef.get().add(throwable);
     // A failure ends the capture. The document stream that failed never completes, so nothing
     // else would ever set finishedAt, and the job stayed "running" forever with its error. In

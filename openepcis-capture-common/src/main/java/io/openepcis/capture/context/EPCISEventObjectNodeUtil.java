@@ -48,23 +48,25 @@ public class EPCISEventObjectNodeUtil {
      */
     public static ObjectNode wrapEventIntoEPCISDocument(ObjectNode event, ObjectNode documentNode) {
         if (EPCIS.EPCIS_QUERY_DOCUMENT.equals(documentNode.get(EPCIS.TYPE).asText())) {
-            JsonNode queryName = documentNode.remove(EPCIS.QUERY_NAME);
-            documentNode
+            // The header carries queryName and subscriptionID where the document has them,
+            // epcisBody.queryResults (the parser hands them on so); older headers had them on top.
+            // Rebuilding epcisBody without them left queryName null, which the schema rejects.
+            final JsonNode headerResults = documentNode.path(EPCIS.EPCIS_BODY_IN_CAMEL_CASE).path(EPCIS.QUERY_RESULTS_IN_CAMEL_CASE);
+            final JsonNode queryName = documentNode.has(EPCIS.QUERY_NAME) ? documentNode.remove(EPCIS.QUERY_NAME) : headerResults.get(EPCIS.QUERY_NAME);
+            final JsonNode subscriptionID = documentNode.has(EPCIS.SUBSCRIPTION_ID) ? documentNode.remove(EPCIS.SUBSCRIPTION_ID) : headerResults.get(EPCIS.SUBSCRIPTION_ID);
+            final ObjectNode queryResultsNode = documentNode
                     .putObject(EPCIS.EPCIS_BODY_IN_CAMEL_CASE)
-                    .putObject(EPCIS.QUERY_RESULTS_IN_CAMEL_CASE)
+                    .putObject(EPCIS.QUERY_RESULTS_IN_CAMEL_CASE);
+            if (queryName != null && !queryName.isNull()) {
+                queryResultsNode.set(EPCIS.QUERY_NAME, queryName);
+            }
+            if (subscriptionID != null && !subscriptionID.isNull()) {
+                queryResultsNode.set(EPCIS.SUBSCRIPTION_ID, subscriptionID);
+            }
+            queryResultsNode
                     .putObject(EPCIS.RESULTS_BODY_IN_CAMEL_CASE)
                     .putArray(EPCIS.EVENT_LIST_IN_CAMEL_CASE)
                     .add(event);
-            ObjectNode queryResultsNode =
-                    ((ObjectNode)
-                            documentNode
-                                    .get(EPCIS.EPCIS_BODY_IN_CAMEL_CASE)
-                                    .get(EPCIS.QUERY_RESULTS_IN_CAMEL_CASE));
-            queryResultsNode.putIfAbsent(EPCIS.QUERY_NAME, queryName);
-            if (documentNode.has(EPCIS.SUBSCRIPTION_ID)) {
-                JsonNode subscriptionID = documentNode.remove(EPCIS.SUBSCRIPTION_ID);
-                queryResultsNode.putIfAbsent(EPCIS.SUBSCRIPTION_ID, subscriptionID);
-            }
         } else {
             documentNode
                     .putObject(EPCIS.EPCIS_BODY_IN_CAMEL_CASE) //

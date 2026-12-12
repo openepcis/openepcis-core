@@ -76,4 +76,17 @@ class JsonSchemaValidatorOfflineTest {
         CaptureValidationException.class,
         () -> validator.validateAgainstCaptureJSONSchema(VALID.replace("\"OBSERVE\"", "\"LOOK\"")));
   }
+
+  @Test
+  @DisplayName("a sensorReport with an exception needs no type (EPCIS 2.0.1 7.3.7.1.2); without either it is refused")
+  void exceptionWithoutTypeIsAccepted() {
+    final JsonSchemaValidator validator = new JsonSchemaValidator();
+    validator.postConstruct();
+    final String alarm = VALID.replace("\"bizStep\": \"shipping\"",
+        "\"bizStep\": \"shipping\", \"sensorElementList\": [{\"sensorReport\": [{\"exception\": \"ALARM_CONDITION\"}]}]");
+    assertDoesNotThrow(() -> validator.validateAgainstCaptureJSONSchema(alarm));
+    assertThrows(
+        CaptureValidationException.class,
+        () -> validator.validateAgainstCaptureJSONSchema(alarm.replace("\"exception\": \"ALARM_CONDITION\"", "\"value\": 1")));
+  }
 }

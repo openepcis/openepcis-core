@@ -347,7 +347,12 @@ public class EventConvertor {
   private static Object getUserExtensionsInExpectedFormat(
       final Object value, final String epcFormat, final List<Object> context) {
     if (value instanceof EpcES epcEs) {
-      return EPCFormatUtil.getEpcInExpectedFormat(epcEs, epcFormat);
+      // A user extension is the capturing party's data, not an EPCIS identifier field: it comes
+      // back as captured unless the client asks for one notation (GS1-EPC-Format). No_Preference
+      // turned a URN into a Digital Link and changed the event's hash.
+      return EPCFormat.No_Preference.getEPCFormat().equalsIgnoreCase(epcFormat)
+          ? epcEs.getAsCaptured()
+          : EPCFormatUtil.getEpcInExpectedFormat(epcEs, epcFormat);
     } else if (value instanceof Map<?, ?> mapValue) {
       return mapValue.entrySet().stream()
           .filter(ele -> ele.getKey() != null && ele.getValue() != null)

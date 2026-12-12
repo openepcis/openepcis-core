@@ -20,12 +20,16 @@ import com.networknt.schema.JsonSchema;
 import com.networknt.schema.JsonSchemaFactory;
 import com.networknt.schema.SpecVersion;
 import com.networknt.schema.ValidationMessage;
+import io.openepcis.constants.EPCIS;
 import io.openepcis.model.epcis.exception.CaptureValidationException;
 import io.openepcis.model.epcis.exception.QueryValidationException;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.io.InputStream;
+import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class JsonSchemaValidator {
@@ -48,7 +52,7 @@ public class JsonSchemaValidator {
 
   public void validateAgainstCaptureJSONSchema(final String document) {
     try {
-      final Set<ValidationMessage> captureErrors = captureJsonSchema.validate(objectMapper.readTree(document));
+      final Set<ValidationMessage> captureErrors = withoutTypeOfAnException(captureJsonSchema.validate(objectMapper.readTree(document)));
       if (!captureErrors.isEmpty()) {
         throw new CaptureValidationException(ValidationMessageFormatter.format(captureErrors));
       }
@@ -59,13 +63,32 @@ public class JsonSchemaValidator {
 
   public void validateAgainstQueryJSONSchema(final String document) {
     try {
-      final Set<ValidationMessage> errors = queryJsonSchema.validate(objectMapper.readTree(document));
+      final Set<ValidationMessage> errors = withoutTypeOfAnException(queryJsonSchema.validate(objectMapper.readTree(document)));
       if (!errors.isEmpty()) {
         throw new QueryValidationException(ValidationMessageFormatter.format(errors));
       }
     } catch (Exception exception) {
       throw new CaptureValidationException("Exception occurred during validation against EPCIS JSON Query schema : " + exception.getMessage(), exception);
     }
+  }
+
+  private static final Pattern SENSOR_REPORT = Pattern.compile("\\." + EPCIS.SENSOR_REPORT + "\\[\\d+]$");
+
+  /**
+   * EPCIS 2.0.1 section 7.3.7.1.2 makes a sensorReport's type optional and its exception "required
+   * if there is no type field"; the 2.0.1 JSON schema requires type anyway, and refused GS1's own
+   * example of an alarm without a measurement. The standard decides: a missing type is no error
+   * where the report carries an exception.
+   */
+  static Set<ValidationMessage> withoutTypeOfAnException(final Set<ValidationMessage> errors) {
+    return errors.stream()
+        .filter(m -> !("required".equals(m.getType())
+            && EPCIS.TYPE.equals(m.getProperty())
+            && m.getInstanceLocation() != null
+            && SENSOR_REPORT.matcher(m.getInstanceLocation().toString()).find()
+            && m.getInstanceNode() != null
+            && m.getInstanceNode().hasNonNull(EPCIS.EXCEPTION)))
+        .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   public JsonSchemaValidator() {

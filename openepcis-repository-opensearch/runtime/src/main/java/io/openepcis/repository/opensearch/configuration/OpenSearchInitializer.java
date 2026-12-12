@@ -43,6 +43,8 @@ public class OpenSearchInitializer {
     public static final String NUMBER_OF_SHARDS = "number_of_shards";
     public static final String NUMBER_OF_REPLICAS = "number_of_replicas";
     public static final String DYNAMIC_TEMPLATES = "dynamic_templates";
+    private static final String FIELDS = "fields";
+    private static final String IGNORE_ABOVE = "ignore_above";
 
     /**
      * Priority of the templates this service installs.
@@ -344,16 +346,33 @@ public class OpenSearchInitializer {
             // without it every key below gets a dynamic mapping, and one document with 15 and
             // 1.5 under the same key fails in a fresh index.
             final Boolean enabled = propInfo.has(ENABLED) ? propInfo.get(ENABLED).asBoolean() : null;
-            final Property property = createProperty(Objects.requireNonNull(PropertyTypeEnum.fromTypeString(propType)), storeValue, nestedProperties, enabled);
+            // multi-fields (stringValue.keyword) and ignore_above: dropped here before, the
+            // template had a text field without keyword and EQ_stringValue never found anything
+            final Map<String, Property> fields = new HashMap<>();
+            if (propInfo.has(FIELDS)) {
+                parseProperties(propInfo.path(FIELDS), fields);
+            }
+            final Integer ignoreAbove = propInfo.has(IGNORE_ABOVE) ? propInfo.get(IGNORE_ABOVE).asInt() : null;
+            final Property property = createProperty(Objects.requireNonNull(PropertyTypeEnum.fromTypeString(propType)), storeValue, nestedProperties, enabled, fields, ignoreAbove);
             if (!Objects.isNull(property)) {
                 propertiesMap.put(propName, property);
             }
         });
     }
 
-    private Property createProperty(PropertyTypeEnum propertyType, Boolean storeValue, Map<String, Property> nestedProperties, Boolean enabled) {
+    private Property createProperty(PropertyTypeEnum propertyType, Boolean storeValue, Map<String, Property> nestedProperties, Boolean enabled,
+                                    Map<String, Property> fields, Integer ignoreAbove) {
         return switch (propertyType) {
-            case KEYWORD -> Property.of(builder -> builder.keyword(KeywordProperty.of(keywordBuilder -> keywordBuilder.store(storeValue))));
+            case KEYWORD -> Property.of(builder -> builder.keyword(KeywordProperty.of(keywordBuilder -> {
+                keywordBuilder.store(storeValue);
+                if (ignoreAbove != null) {
+                    keywordBuilder.ignoreAbove(ignoreAbove);
+                }
+                if (!fields.isEmpty()) {
+                    keywordBuilder.fields(fields);
+                }
+                return keywordBuilder;
+            })));
             case DATE -> Property.of(builder -> builder.date(DateProperty.of(dateBuilder -> dateBuilder.store(storeValue))));
             case OBJECT -> Property.of(builder -> builder.object(ObjectProperty.of(objectBuilder -> {
                 if (enabled != null) {
@@ -375,7 +394,13 @@ public class OpenSearchInitializer {
             case DOUBLE -> Property.of(builder -> builder.double_(DoubleNumberProperty.of(doubleBuilder -> doubleBuilder.store(storeValue))));
             case FLOAT -> Property.of(builder -> builder.float_(FloatNumberProperty.of(floatBuilder -> floatBuilder.store(storeValue))));
             case PERCOLATOR -> Property.of(builder -> builder.percolator(PercolatorProperty.of(percolatorBuilder -> percolatorBuilder)));
-            case TEXT -> Property.of(builder -> builder.text(TextProperty.of(textBuilder -> textBuilder.store(storeValue))));
+            case TEXT -> Property.of(builder -> builder.text(TextProperty.of(textBuilder -> {
+                textBuilder.store(storeValue);
+                if (!fields.isEmpty()) {
+                    textBuilder.fields(fields);
+                }
+                return textBuilder;
+            })));
         };
     }
 

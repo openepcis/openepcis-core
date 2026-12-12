@@ -32,6 +32,7 @@ import io.openepcis.model.epcis.EPCISEvent;
 import io.openepcis.model.epcis.ErrorDeclaration;
 import io.openepcis.repository.api.QueryRepository;
 import io.smallrye.mutiny.Uni;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -92,7 +93,7 @@ class ErrorDeclarationMatchTest {
   private static List<InvalidEPCISEventInfo> match(
       final QueryRepository repository, final ObjectNode declaration) {
     return EPCISEventValidationService.matchErroneousEvent(
-            repository, declaration, 0, new ArrayList<>(), TENANT)
+            repository, declaration, 0, new ArrayList<>(), TENANT, Duration.ZERO)
         .await()
         .indefinitely();
   }

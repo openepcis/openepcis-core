@@ -103,13 +103,14 @@ class BuiltinRulesReportTest {
     for (final InvalidEPCISEventInfo entry : report) {
       assertEquals(CommonConstants.CAPTURE_VALIDATION_EXCEPTION, entry.getType());
       assertEquals(CommonConstants.VALIDATION_FAILED, entry.getTitle());
-      assertEquals(400, entry.getStatus());
+      // a taken eventID is a conflict (POST /events answers 409), every other finding a 400
+      assertEquals(entry == report.get(0) ? 409 : 400, entry.getStatus());
       assertEquals(InvalidEPCISEventInfo.Severity.HARD_ERROR, entry.getSeverity());
     }
   }
 
   @Test
-  @DisplayName("an event without eventID skips the built-in rules, as it skipped the checks")
+  @DisplayName("an event without eventID skips the eventID check, not the extension check")
   void noEventIdNoBuiltins() {
     final ObjectNode event = event();
     event.remove("eventID");
@@ -118,7 +119,8 @@ class BuiltinRulesReportTest {
             .validateEventAgainstCustomValidations(event, new ArrayList<>(), new String[] {""}, "capture-1",
                 new HashMap<>(), 0, new HashMap<>())
             .await().atMost(Duration.ofSeconds(10));
-    assertEquals(List.of(), report);
+    assertEquals(1, report.size());
+    assertTrue(report.get(0).getDetail().contains("broken"));
   }
 
   @Test
