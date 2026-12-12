@@ -52,13 +52,15 @@ class TypedEntryQueryParamTest {
   @DisplayName("Type and value must hold for the same entry of the list")
   void typeAndValueInOneEntry() throws Exception {
     final String name = "EQ_source_owning_party";
-    final TypeQueryParam param = new TypeQueryParam(name, List.of("urn:epc:id:pgln:9521234.00001"), "", name);
+    final TypeQueryParam param = new TypeQueryParam(name, List.of("urn:epc:id:pgln:9521234.00001"), "urn:epcglobal:cbv:sdt:", name);
     param.setQueryParamName(QueryParamName.EQ_source_type);
     final String json = new ObjectMapper().writeValueAsString(new EqFilter(param).getQuery().build());
     // one nested query on sourceList whose bool has two must clauses: the type and the value
     assertTrue(json.matches(".*\"nested\":\\{.*\"path\":\"sourceList\".*"), json);
     assertTrue(json.contains("\"must\""), json);
-    assertTrue(json.contains("{\"term\":{\"sourceList.type.asBareString\":\"owning_party\"}}"), json);
+    // the bare word and its URN form: events stored before asBareString was filled have asURN only
+    assertTrue(json.contains("{\"terms\":{\"sourceList.type.asBareString\":[\"owning_party\",\"urn:epcglobal:cbv:sdt:owning_party\"]}}"), json);
+    assertTrue(json.contains("{\"terms\":{\"sourceList.type.asURN\":[\"owning_party\",\"urn:epcglobal:cbv:sdt:owning_party\"]}}"), json);
     assertTrue(json.contains("{\"terms\":{\"sourceList.source.asURN\":[\"urn:epc:id:pgln:9521234.00001\"]}}"), json);
     assertTrue(!json.contains("sdt::"), json);
   }

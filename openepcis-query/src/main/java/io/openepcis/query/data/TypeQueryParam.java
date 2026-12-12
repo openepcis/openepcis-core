@@ -18,10 +18,21 @@ package io.openepcis.query.data;
 public class TypeQueryParam extends QueryParam {
 
   private transient String typeValue;
+  private transient java.util.List<String> typeValues;
 
   public TypeQueryParam(String paramName, Object value, String uriPrefix, String type) {
     super(paramName, value);
     this.typeValue = getTypeValue(uriPrefix, type);
+    // A bare CBV word is also matched in its URN form: events stored before asBareString was
+    // filled carry the standard type in asURN only
+    this.typeValues = typeValue.indexOf(':') < 0 && uriPrefix != null && !uriPrefix.isBlank()
+        ? java.util.List.of(typeValue, uriPrefix + typeValue)
+        : java.util.List.of(typeValue);
+  }
+
+  /** The type as written and, for a bare CBV word, its URN form. */
+  public java.util.List<String> getTypeValues() {
+    return typeValues;
   }
 
   /**

@@ -15,6 +15,7 @@
  */
 package io.openepcis.query.factory;
 
+import io.openepcis.digitallink.utils.Gs1UriEscape;
 import io.openepcis.model.epcis.constants.CBVUrnPrefix;
 import io.openepcis.model.epcis.constants.CommonConstants;
 import io.openepcis.core.exception.UrnDLTransformationException;
@@ -181,7 +182,12 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
   private static List<String> withCanonicalDL(final List<String> original, final List<String> converted, final boolean classLevel) {
     final java.util.LinkedHashSet<String> values = new LinkedHashSet<>(converted);
     for (final String epc : original) {
-      canonicalDL(epc, classLevel).ifPresent(values::add);
+      canonicalDL(epc, classLevel).ifPresent(dl -> {
+        values.add(dl);
+        // events stored before the translator percent-encoded Digital Link values hold the
+        // canonical link in its TDS form (/21/A!B); both forms are matched
+        values.add(Gs1UriEscape.toUrnForm(dl));
+      });
     }
     return List.copyOf(values);
   }

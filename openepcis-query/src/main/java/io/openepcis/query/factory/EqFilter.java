@@ -99,7 +99,7 @@ public class EqFilter extends AbstractFilter {
         (path, valueKeys) -> {
           final QueryBuilder type = new QueryBuilder().addBoolQuery();
           for (final String key : typeKeysByPath.getOrDefault(path, List.of())) {
-            type.addShouldClause(new QueryBuilder().addTermQuery(key, queryParam.getTypeValue()));
+            type.addShouldClause(new QueryBuilder().addTermsQuery(key, queryParam.getTypeValues()));
           }
           final QueryBuilder value = new QueryBuilder().addBoolQuery();
           for (final String key : valueKeys) {
