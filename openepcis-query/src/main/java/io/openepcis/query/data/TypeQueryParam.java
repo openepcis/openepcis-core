@@ -24,9 +24,15 @@ public class TypeQueryParam extends QueryParam {
     this.typeValue = getTypeValue(uriPrefix, type);
   }
 
+  /**
+   * The type is everything after the family prefix ({@code EQ_source_}, {@code EQ_destination_},
+   * {@code EQ_bizTransaction_}), as the client wrote it: {@code owning_party},
+   * {@code urn:epcglobal:cbv:sdt:owning_party} or a user-defined URI. It is matched against the
+   * stored type in the same notation, so no form is converted here.
+   */
   private String getTypeValue(String uriPrefix, String key) {
-    final String dynamicPart = key.substring(key.lastIndexOf('_') + 1);
-    return uriPrefix.concat(":" + dynamicPart);
+    final int familyEnd = key.indexOf('_', key.indexOf('_') + 1);
+    return familyEnd < 0 ? key : key.substring(familyEnd + 1);
   }
 
   public String getTypeValue() {
