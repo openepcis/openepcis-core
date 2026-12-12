@@ -16,6 +16,7 @@
 package io.openepcis.capture.service;
 
 import io.openepcis.capture.context.message.EventSavedMessage;
+import io.openepcis.digitallink.utils.Gs1UriEscape;
 import io.openepcis.model.epcis.exception.PersistenceException;
 import io.openepcis.opentelemetry.logging.OpenEPCISLogger;
 import io.openepcis.repository.api.QueryRepository;
@@ -34,6 +35,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.microprofile.reactive.messaging.Incoming;
 
 @ApplicationScoped
@@ -41,15 +43,6 @@ import org.eclipse.microprofile.reactive.messaging.Incoming;
 public class EPCPersistenceService {
   private final QueryRepository queryRepository;
   private static final OpenEPCISLogger log = OpenEPCISLogger.getLogger(EPCPersistenceService.class);
-  private static final MessageDigest digest;
-
-  static {
-    try {
-      digest = MessageDigest.getInstance("SHA-256");
-    } catch (NoSuchAlgorithmException e) {
-      throw new RuntimeException(e);
-    }
-  }
 
   @Incoming("event-saved-in-epc-consumer")
   public void consumeAndPublish(EventSavedMessage eventSavedMessage) {
@@ -67,14 +60,31 @@ public class EPCPersistenceService {
     return Uni.createFrom().item(() -> {
       final Map<String, EpcES> epcHashMap = new HashMap<>();
       for (EpcES epc : epcs) {
-        String hash = generateSHA256Hash(epc.getCanonicalDL());
-        epcHashMap.put(hash, epc);
+        // An EPC without a Digital Link (GID, USDOD, ADI, BIC, IMOVN, a private URN or an HTTP
+        // URI) has no canonicalDL; it is keyed by its URN or as captured instead. A null key
+        // used to throw, and every EPC of the event went unregistered with it.
+        // The Digital Link is keyed in its TDS form, the form canonicalDL had before values were
+        // percent-encoded, so an EPC captured before and after that change is one entry.
+        final String key = StringUtils.isNotBlank(epc.getCanonicalDL()) ? Gs1UriEscape.toUrnForm(epc.getCanonicalDL())
+            : StringUtils.isNotBlank(epc.getAsURN()) ? epc.getAsURN() : epc.getAsCaptured();
+        if (StringUtils.isBlank(key)) {
+          continue;
+        }
+        epcHashMap.put(generateSHA256Hash(key), epc);
       }
       return epcHashMap;
     });
   }
 
   private String generateSHA256Hash(String epc) {
+    // A MessageDigest is not thread-safe: one shared instance let concurrent consumers mix
+    // their input and store EPCs under wrong IDs. A fresh instance per call is cheap.
+    final MessageDigest digest;
+    try {
+      digest = MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
     byte[] hashBytes = digest.digest(epc.getBytes(StandardCharsets.UTF_8));
     StringBuilder hashString = new StringBuilder();
     for (byte b : hashBytes) {

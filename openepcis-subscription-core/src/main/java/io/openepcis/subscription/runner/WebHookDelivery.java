@@ -76,7 +76,9 @@ public class WebHookDelivery
         .invoke(
             destVal ->
                 queryDelivery.deliverResults(
-                    epcisQueryDocument, destVal, Optional.of(signatureToken)))
+                    // signatureToken is optional (EPCIS 2.0, 12.8.3.3): without one the delivery
+                    // goes out unsigned; Optional.of threw, and nothing was ever delivered
+                    epcisQueryDocument, destVal, Optional.ofNullable(signatureToken)))
         .subscribe()
         .with(
             result -> {

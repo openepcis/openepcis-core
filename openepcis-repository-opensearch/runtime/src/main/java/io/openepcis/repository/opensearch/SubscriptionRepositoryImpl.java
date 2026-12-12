@@ -261,8 +261,13 @@ public class SubscriptionRepositoryImpl implements SubscriptionRepository {
     }
   }
 
+  private static final int STATUS_UPDATE_RETRIES = 5;
+
   private Uni<UpdateResponse<NamedQuerySubscriptionES>> updateSubscriptionStatus(String subscriptionID, NamedQuerySubscriptionES namedQuerySubscriptionES, String indexName) throws IOException {
-    return Uni.createFrom().completionStage(superUserAsyncClient.update(u -> u.index(indexName).id(subscriptionID).doc(namedQuerySubscriptionES), NamedQuerySubscriptionES.class)).onFailure().recoverWithUni(throwable -> {
+    return Uni.createFrom().completionStage(superUserAsyncClient.update(u -> u.index(indexName).id(subscriptionID).doc(namedQuerySubscriptionES)
+        // Deliveries of a stream subscription finish concurrently and each records its status;
+        // without a retry the later ones failed with 409 version_conflict.
+        .retryOnConflict(STATUS_UPDATE_RETRIES), NamedQuerySubscriptionES.class)).onFailure().recoverWithUni(throwable -> {
       log.error("Error while updating subscription status for subscriptionId: {}", subscriptionID, throwable);
       return Uni.createFrom().failure(throwable);
     });

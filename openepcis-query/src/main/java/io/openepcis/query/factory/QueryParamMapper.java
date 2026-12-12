@@ -15,6 +15,7 @@
  */
 package io.openepcis.query.factory;
 
+import io.openepcis.digitallink.utils.Gs1UriEscape;
 import io.openepcis.model.epcis.constants.CBVUrnPrefix;
 import io.openepcis.model.epcis.constants.CommonConstants;
 import io.openepcis.core.exception.UrnDLTransformationException;
@@ -92,6 +93,12 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
     }
   }
 
+  /** A parameter that takes a list of alternatives (EPCIS 2.0 12.8.5), not one value to compare. */
+  private static boolean isListParameter(final QueryParamName paramName) {
+    return paramName.getValueType() == ValueType.STRING_LIST
+        || paramName.getOperator() == OperatorType.EQ && (paramName.getValueType() == ValueType.PAIR || paramName.isUserExtension());
+  }
+
   @Override
   public QueryParam apply(Map.Entry<String, Object> entry) {
     Object value = entry.getValue();
@@ -108,6 +115,15 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
           value = List.of(value.toString());
         }
       }
+    }
+    // The same split for values that arrive as a list: the REST layer hands over typed
+    // (EQ_bizTransaction_po), extension, ILMD, INNER and sensor parameters as one list per
+    // query parameter, and "a|b" stayed one value there, which matched nothing
+    if (shouldAllowSingleValues && value instanceof Collection<?> values && isListParameter(paramName)
+        && values.stream().anyMatch(v -> v instanceof String text && text.contains(PIPE))) {
+      value = values.stream()
+          .flatMap(v -> v instanceof String text ? java.util.Arrays.stream(text.split(PIPE_REGEX)) : java.util.stream.Stream.of(v))
+          .toList();
     }
     if (paramName.getValueType() == ValueType.PAIR && !paramName.isUserExtension()) {
       final Map<String, Number> uomValueMap = new HashMap<>();
@@ -181,7 +197,12 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
   private static List<String> withCanonicalDL(final List<String> original, final List<String> converted, final boolean classLevel) {
     final java.util.LinkedHashSet<String> values = new LinkedHashSet<>(converted);
     for (final String epc : original) {
-      canonicalDL(epc, classLevel).ifPresent(values::add);
+      canonicalDL(epc, classLevel).ifPresent(dl -> {
+        values.add(dl);
+        // events stored before the translator percent-encoded Digital Link values hold the
+        // canonical link in its TDS form (/21/A!B); both forms are matched
+        values.add(Gs1UriEscape.toUrnForm(dl));
+      });
     }
     return List.copyOf(values);
   }

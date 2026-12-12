@@ -18,15 +18,32 @@ package io.openepcis.query.data;
 public class TypeQueryParam extends QueryParam {
 
   private transient String typeValue;
+  private transient java.util.List<String> typeValues;
 
   public TypeQueryParam(String paramName, Object value, String uriPrefix, String type) {
     super(paramName, value);
     this.typeValue = getTypeValue(uriPrefix, type);
+    // A bare CBV word is also matched in its URN form: events stored before asBareString was
+    // filled carry the standard type in asURN only
+    this.typeValues = typeValue.indexOf(':') < 0 && uriPrefix != null && !uriPrefix.isBlank()
+        ? java.util.List.of(typeValue, uriPrefix + typeValue)
+        : java.util.List.of(typeValue);
   }
 
+  /** The type as written and, for a bare CBV word, its URN form. */
+  public java.util.List<String> getTypeValues() {
+    return typeValues;
+  }
+
+  /**
+   * The type is everything after the family prefix ({@code EQ_source_}, {@code EQ_destination_},
+   * {@code EQ_bizTransaction_}), as the client wrote it: {@code owning_party},
+   * {@code urn:epcglobal:cbv:sdt:owning_party} or a user-defined URI. It is matched against the
+   * stored type in the same notation, so no form is converted here.
+   */
   private String getTypeValue(String uriPrefix, String key) {
-    final String dynamicPart = key.substring(key.lastIndexOf('_') + 1);
-    return uriPrefix.concat(":" + dynamicPart);
+    final int familyEnd = key.indexOf('_', key.indexOf('_') + 1);
+    return familyEnd < 0 ? key : key.substring(familyEnd + 1);
   }
 
   public String getTypeValue() {
