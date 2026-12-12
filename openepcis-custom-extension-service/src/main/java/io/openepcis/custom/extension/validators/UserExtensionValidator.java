@@ -276,7 +276,9 @@ public class UserExtensionValidator {
     } else {
       final Optional<UserExtensionSchema> userExtensionSchema = userExtensionRepository.getSchemaByNamespace(namespace);
       if (userExtensionSchema.isEmpty() || (StringUtils.isBlank(userExtensionSchema.get().getJsonSchemaS3Key()) && StringUtils.isBlank(userExtensionSchema.get().getJsonSchemaUrl()))) {
-        uxValidationErrors.add("No JSON schema found for namespace " + namespace);
+        // EPCIS 2.0 (6.3, 7.1.2) lets any party extend an event in its own namespace; a schema
+        // registered for a namespace narrows what it may hold, a namespace without one is free
+        log.debug("no JSON schema registered for namespace {}, its extensions are not checked", namespace);
       } else {
         try {
           schema = StringUtils.isBlank(userExtensionSchema.get().getJsonSchemaS3Key()) ? JsonSchemaLoader.loadSchema(new URL(userExtensionSchema.get().getJsonSchemaUrl())) : JsonSchemaLoader.loadSchema(storageService.get(userExtensionSchema.get().getJsonSchemaS3Key()));

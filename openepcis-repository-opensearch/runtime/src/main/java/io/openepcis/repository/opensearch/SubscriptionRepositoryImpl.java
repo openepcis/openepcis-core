@@ -27,6 +27,7 @@ import io.openepcis.model.dto.QuerySubscriptionResults;
 import io.openepcis.model.epcis.NamedQuerySubscription;
 import io.openepcis.model.epcis.exception.ExceptionMessages;
 import io.openepcis.model.epcis.exception.NoSubscriptionFoundException;
+import io.openepcis.model.epcis.exception.QueryTooLargeException;
 import io.openepcis.model.epcis.exception.PersistenceException;
 import io.openepcis.model.epcis.exception.QueryExecutionException;
 import io.openepcis.opentelemetry.logging.OpenEPCISLogger;
@@ -182,6 +183,9 @@ public class SubscriptionRepositoryImpl implements SubscriptionRepository {
     } catch (ResourceNotFoundException e) {
       log.info(e.getMessage());
       return Uni.createFrom().failure(new ResourceNotFoundException(e.getMessage()));
+    } catch (QueryTooLargeException e) {
+      // perPage above the maximum is the client's 413, not a server fault
+      return Uni.createFrom().failure(e);
     } catch (Exception e) {
       log.error(ERROR_WHILE_FETCHING_NEXT_PAGE_RESOURCE, e);
       return Uni.createFrom().failure(new QueryExecutionException(ERROR_WHILE_FETCHING_NEXT_PAGE_RESOURCE, e));
@@ -193,7 +197,9 @@ public class SubscriptionRepositoryImpl implements SubscriptionRepository {
     final QuerySubscriptionResults querySubscriptionResults = new QuerySubscriptionResults();
     final PitPaginationProvider.Context pitContext = pitPaginationProvider.createContext(perPage, configService.epcis().subscription().index() + "*");
     return pitContext.newSearchRequest().chain(searchRequestBuilder -> {
-      searchRequestBuilder.query(Query.of(qb -> qb.bool(QueryBuilders.bool().filter(queryBuilder -> queryBuilder.term(TermQuery.of(termBuilder -> termBuilder.field(QUERY_NAME).value(FieldValue.of(queryName))))).filter(queryBuilder -> queryBuilder.term(TermQuery.of(termBuilder -> termBuilder.field(DELETED).value(FieldValue.of(false))))).build()))).sort(sortBuilder -> sortBuilder.field(FieldSort.of(fieldBuilder -> fieldBuilder.field(QUERY_NAME).order(SortOrder.Asc)))).sort(sortBuilder -> sortBuilder.field(FieldSort.of(fieldBuilder -> fieldBuilder.field(CREATED_AT).order(SortOrder.Desc)))).size(perPage.orElse(configService.epcis().perPageDefault()));
+      searchRequestBuilder.query(Query.of(qb -> qb.bool(QueryBuilders.bool().filter(queryBuilder -> queryBuilder.term(TermQuery.of(termBuilder -> termBuilder.field(QUERY_NAME).value(FieldValue.of(queryName))))).filter(queryBuilder -> queryBuilder.term(TermQuery.of(termBuilder -> termBuilder.field(DELETED).value(FieldValue.of(false))))).build()))).sort(sortBuilder -> sortBuilder.field(FieldSort.of(fieldBuilder -> fieldBuilder.field(QUERY_NAME).order(SortOrder.Asc)))).sort(sortBuilder -> sortBuilder.field(FieldSort.of(fieldBuilder -> fieldBuilder.field(CREATED_AT).order(SortOrder.Desc))))
+          // subscriptionID is unique and keeps search_after from skipping a twin created in the same millisecond
+          .sort(sortBuilder -> sortBuilder.field(FieldSort.of(fieldBuilder -> fieldBuilder.field(SUBSCRIPTION_ID).order(SortOrder.Asc)))).size(perPage.orElse(configService.epcis().perPageDefault()));
       return pitContext.searchResponse(QuerySubscription.class);
     }).chain(searchResponse -> pitContext.applyPaginationSupport(searchResponse, querySubscriptionResults, QuerySubscription.class)).map(searchResponse -> {
       querySubscriptionResults.setQuerySubscriptions(OpenSearchJSONUtil.convert(searchResponse.hits().hits(), QuerySubscription.class));
@@ -244,7 +250,7 @@ public class SubscriptionRepositoryImpl implements SubscriptionRepository {
             throw new RuntimeException(e);
           }
         } else {
-          throw new QueryExecutionException("No subscription found with ID: " + subscriptionID);
+          throw new io.openepcis.model.epcis.exception.NoSubscriptionFoundException("No subscription found with ID: " + subscriptionID);
         }
       }).subscribe().with(updateResponse -> log.info("Status updated for subscriptionId={} minRecordTime={} status={}", subscriptionID, updateDate, status), throwable -> {
         log.error("Error while updating subscription status for subscriptionId: {}", subscriptionID, throwable);

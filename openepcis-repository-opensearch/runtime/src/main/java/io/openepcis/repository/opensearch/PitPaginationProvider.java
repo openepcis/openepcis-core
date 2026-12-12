@@ -56,6 +56,8 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.json.JsonData;
+import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.Time;
 import org.opensearch.client.opensearch.core.CreatePitRequest;
 import org.opensearch.client.opensearch.core.CreatePitResponse;
@@ -401,7 +403,7 @@ public class PitPaginationProvider {
     public SearchRequest searchRequest() {
       if (searchRequest == null) {
         searchRequest = searchRequestBuilder().build();
-        log.debug("searchRequest: {}", SearchSourceUtil.toString(searchRequest));
+        log.debug("searchRequest on {} (pit {}): {}", searchRequest.index(), searchRequest.pit() != null, SearchSourceUtil.toString(searchRequest));
       }
       return searchRequest;
     }
@@ -460,9 +462,13 @@ public class PitPaginationProvider {
       return provider.keyValueRepository
           .getAndLease(token)
           .chain(searchSourceStr -> {
-            final SearchRequest nextSearchRequest = SearchSourceUtil.searchRequest(searchSourceStr);
+            final int split = searchSourceStr.startsWith(INDEX_LINE) ? searchSourceStr.indexOf('\n') : -1;
+            final SearchRequest nextSearchRequest = SearchSourceUtil.searchRequest(split < 0 ? searchSourceStr : searchSourceStr.substring(split + 1));
             this.searchRequestBuilder = SearchSourceUtil.searchRequestBuilder(nextSearchRequest);
             this.pit = nextSearchRequest.pit();
+            if (split > 0) {
+              searchRequestBuilder.index(List.of(searchSourceStr.substring(INDEX_LINE.length(), split).split(",")));
+            }
             return provider.keyValueRepository.delete(token).map(d -> searchRequestBuilder());
           })
           .onFailure().transform(throwable -> new NotAcceptedException("next page token invalid", throwable));
@@ -560,13 +566,45 @@ public class PitPaginationProvider {
           log.debug("Response Container: {}", paginationSupport);
           return releaseUni("last_page").replaceWith(searchResponse);
         }
-        return ensurePit()
+        final SearchRequest current = searchRequest();
+        // A list of distinct values (collapse) continues after its last value with a range: it needs
+        // no point in time, and OpenSearch refuses collapse together with search_after. Every first
+        // page of such a list held a PIT for the token's lifetime, and a burst of them filled the
+        // cluster's pool (search.max_open_pit_context), after which every paged query answered 503.
+        final boolean distinctValues = current.collapse() != null && searchAfter().isPresent();
+        // A PIT keeps the walk stable, but it is a convenience: one over epcis-event* takes a
+        // context per shard, and a few abandoned tokens fill the pool. A sorted walk then goes on
+        // without one, search_after on the explicit sort, rather than answering 503.
+        final boolean canWalkWithoutPit = pit == null && !current.sort().isEmpty() && searchAfter().isPresent();
+        // A walk that went on without a PIT stays without one: asking again on every page would
+        // wait out the relief retries (up to 1.4 s) against a pool that is most likely still full.
+        final boolean walkingWithoutPit = token != null && pit == null;
+        final Uni<Pit> pitForNextPage = distinctValues || walkingWithoutPit
+            ? Uni.createFrom().<Pit>nullItem()
+            : canWalkWithoutPit
+                ? ensurePit().onFailure(PitPaginationProvider::isPitPoolExhausted).recoverWithUni(full -> {
+                    log.info("PIT pool full: the next page is walked without a point in time");
+                    provider.meterRegistry.counter("openepcis_pit_fallback_total").increment();
+                    return Uni.createFrom().nullItem();
+                  })
+                : ensurePit();
+        return pitForNextPage
             .chain(ignored -> {
-              final SearchRequest.Builder next = SearchSourceUtil.searchRequestBuilder(searchRequest(), false);
-              next.ccsMinimizeRoundtrips(Boolean.FALSE).pit(pit).size(perPage);
-              searchAfter().ifPresent(next::searchAfter);
-              final String nextSearchAsString = SearchSourceUtil.toString(next.build());
-              return provider.keyValueRepository.save(nextSearchAsString);
+              final SearchRequest.Builder next = SearchSourceUtil.searchRequestBuilder(current, false);
+              next.ccsMinimizeRoundtrips(Boolean.FALSE).size(perPage);
+              if (distinctValues) {
+                next.query(afterValue(current.collapse().field(), searchAfter().get().get(0)));
+              } else {
+                searchAfter().ifPresent(next::searchAfter);
+              }
+              final List<String> indexes = current.index().isEmpty() && targetIndexes != null
+                  ? List.of(targetIndexes) : current.index();
+              if (pit != null) {
+                next.pit(pit);
+              } else {
+                next.index(indexes);
+              }
+              return provider.keyValueRepository.save(toToken(next.build(), pit == null ? indexes : List.of()));
             })
             .map(savedToken -> {
               handedOver.set(true);
@@ -587,12 +625,33 @@ public class PitPaginationProvider {
       }
     }
 
+    /**
+     * A walk without a point in time must name its indices again, and they are no part of the
+     * request body a token keeps: such a token carries them on a first line. A token with a PIT is
+     * the body alone, as before.
+     */
+    static final String INDEX_LINE = "index:";
+
+    static String toToken(final SearchRequest next, final List<String> indexes) {
+      final String body = SearchSourceUtil.toString(next);
+      return indexes.isEmpty() ? body : INDEX_LINE + String.join(",", indexes) + "\n" + body;
+    }
+
+    /** Everything whose {@code field} sorts after {@code value}. */
+    static Query afterValue(final String field, final FieldValue value) {
+      return Query.of(q -> q.range(r -> r.field(field).gt(JsonData.of(value._get()))));
+    }
+
     /** The PIT of this walk, opened now when the first page found a next one. */
     private Uni<Pit> ensurePit() {
       if (pit != null) {
         return Uni.createFrom().item(pit);
       }
-      return provider.createPit(targetIndexes).map(created -> {
+      // a later page knows its indices from its token only (its context was made without them);
+      // a PIT over no index at all is refused by the store with 405
+      final String[] indexes = targetIndexes != null && targetIndexes.length > 0
+          ? targetIndexes : searchRequest().index().toArray(String[]::new);
+      return provider.createPit(indexes).map(created -> {
         pit(Pit.of(b -> b.id(created.pitId()).keepAlive(provider.keepAliveTime())));
         return pit;
       });

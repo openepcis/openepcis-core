@@ -47,6 +47,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
+import org.eclipse.microprofile.context.ManagedExecutor;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -162,6 +163,13 @@ class CaptureOfAStreamedBodyTest {
     service.storageService = storage;
     service.reactiveRepository = repository;
     service.captureMetrics = mock(CaptureMetrics.class);
+    // the syntax check runs off the I/O thread; here on the caller's thread
+    final ManagedExecutor inline = mock(ManagedExecutor.class);
+    org.mockito.Mockito.doAnswer(call -> {
+      ((Runnable) call.getArgument(0)).run();
+      return null;
+    }).when(inline).execute(org.mockito.ArgumentMatchers.any(Runnable.class));
+    service.managedExecutor = inline;
     service.cbvVersion = "2.0.0";
     service.init();
     return service;

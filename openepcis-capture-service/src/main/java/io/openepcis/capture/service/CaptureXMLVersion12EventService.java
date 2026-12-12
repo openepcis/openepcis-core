@@ -26,6 +26,7 @@ import io.openepcis.model.epcis.EPCISEvent;
 import io.openepcis.model.epcis.constants.CommonConstants;
 import io.openepcis.reactive.publisher.ObjectNodePublisher;
 import io.openepcis.service.util.Constants;
+import io.openepcis.service.util.SpooledBody;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.annotation.PostConstruct;
@@ -34,6 +35,7 @@ import jakarta.inject.Inject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import javax.xml.stream.XMLStreamException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
@@ -53,9 +55,28 @@ public class CaptureXMLVersion12EventService extends CaptureJSONEventService {
     return EPCISVersion.VERSION_1_2_0;
   }
 
+  // Its own range, not the JSON service's 2.0.0 to 2.0.1 it would inherit: with that,
+  // isSupported(XML, 1.2.0) was false, a capture with GS1-EPCIS-Version 1.2.0 found no service
+  // and was refused with 415, and OPTIONS advertised GS1-EPCIS-Min 2.0.0.
+  @Override
+  public EPCISVersion getEPCISVersionMin() {
+    return EPCISVersion.VERSION_1_2_0;
+  }
+
+  @Override
+  public EPCISVersion getEPCISVersionMax() {
+    return EPCISVersion.VERSION_1_2_0;
+  }
+
   @PostConstruct
   public void init() {
     super.init();
+  }
+
+  /** The XML counterpart of the JSON check: a document that is not well-formed gets 400. */
+  @Override
+  protected Uni<Void> checkSyntax(final SpooledBody spooled) {
+    return WellFormedXml.check(spooled, eventLimit());
   }
 
   @Override

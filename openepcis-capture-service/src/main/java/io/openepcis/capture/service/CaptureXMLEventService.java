@@ -27,6 +27,7 @@ import io.openepcis.model.epcis.EPCISEvent;
 import io.openepcis.model.epcis.constants.CommonConstants;
 import io.openepcis.reactive.publisher.ObjectNodePublisher;
 import io.openepcis.service.util.Constants;
+import io.openepcis.service.util.SpooledBody;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.annotation.PostConstruct;
@@ -35,6 +36,7 @@ import jakarta.inject.Inject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import javax.xml.stream.XMLStreamException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
@@ -52,6 +54,12 @@ public class CaptureXMLEventService extends CaptureJSONEventService {
   @PostConstruct
   public void init() {
     super.init();
+  }
+
+  /** The XML counterpart of the JSON check: a document that is not well-formed gets 400. */
+  @Override
+  protected Uni<Void> checkSyntax(final SpooledBody spooled) {
+    return WellFormedXml.check(spooled, eventLimit());
   }
 
   @Override

@@ -64,8 +64,6 @@ public class Constants {
   public static final String STORAGE_BUCKET = "storageBucket";
   public static final String STORAGE_KEY = "storageKey";
   public static final String CAPTURE_ERROR_BEHAVIOUR = "captureErrorBehaviour";
-  public static final String CAPTURE_ERROR_BEHAVIOUR_PROCEED = "PROCEED";
-  public static final String CAPTURE_ERROR_BEHAVIOUR_ROLLBACK = "ROLLBACK";
   public static final String ERROR = "error";
   public static final String RECORD_TIME = "recordTime";
   public static final String ID = "id";
@@ -91,7 +89,6 @@ public class Constants {
   public static final String JOB_STATUS_FAILURE = "FAILURE";
   public static final String GE_RECORD_TIME_INTERNAL = "GE_recordTimeInternal";
   public static final String EVENTS = "events";
-  public static final String COLLECTION = "collection";
   public static final String TRACE_ID = "traceId";
   public static final String SPAN_ID = "spanId";
   public static final String DEFAULT_GROUP = "defaultGroup";

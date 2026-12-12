@@ -35,7 +35,7 @@ public class DefaultEPCISContext implements EPCISContext {
     protected EPCISVersion epcisVersionMax = EPCISVersion.VERSION_2_0_1;
     protected CBVVersion cbvVersion = CBVVersion.VERSION_2_0_0;
     protected CBVVersion cbvVersionMin = CBVVersion.VERSION_1_2_2;
-    protected CBVVersion cbvVersionMax = CBVVersion.VERSION_2_0_1;
+    protected CBVVersion cbvVersionMax = CBVVersion.VERSION_2_0_0; // the latest CBV release; there is no CBV 2.0.1
     protected FormatPreference formatPreference = FormatPreference.getInstance(EPCFormat.No_Preference, CBVFormat.No_Preference);
 
     public DefaultEPCISContext(EPCISContext ctx) {

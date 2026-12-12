@@ -33,6 +33,7 @@ import io.openepcis.repository.util.RollingIndexUtil;
 import io.openepcis.validation.service.ValidationMessageFormatter;
 import io.quarkiverse.opensearch.OpenSearchClientName;
 import io.smallrye.mutiny.Uni;
+import jakarta.ws.rs.core.Response;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.commons.collections4.CollectionUtils;
@@ -261,7 +262,7 @@ public class EventRepositoryImpl implements EventRepository {
         if (EventDocuments.capturedByTenant(stored, defaultGroup != null ? defaultGroup : capturer.getDefaultGroup(), capturer.getUserID())) {
           // the same tenant captured this content before: a duplicate, as it always was
           final Integer sequence = attempted == null ? null : attempted.getSequenceInEPCISDoc();
-          invalidEventsInfo.add(new InvalidEPCISEventInfo("CaptureValidationException", "Validation failed", 400, "Duplicate EPCIS Event", sequence == null ? List.of() : List.of(sequence)));
+          invalidEventsInfo.add(new InvalidEPCISEventInfo("CaptureValidationException", "Validation failed", Response.Status.CONFLICT.getStatusCode(), "Duplicate EPCIS Event", sequence == null ? List.of() : List.of(sequence)));
           return Uni.createFrom().failure(new PersistenceException("Duplicate EPCIS Event: " + id));
         }
         capturer.setCaptureID(captureID);

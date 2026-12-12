@@ -54,4 +54,21 @@ class TemplateEnabledFlagTest {
 
     assertNull(properties.get("metadata").nested().properties().get("capturedBy").object().enabled(), "an object without the flag stays as it was");
   }
+
+  /** stringValue is text with a keyword sub-field, which EQ_stringValue matches exactly. */
+  @Test
+  void stringValueKeepsItsKeywordField() throws Exception {
+    final ObjectMapper mapper = new ObjectMapper();
+    final JsonNode template;
+    try (InputStream in = getClass().getResourceAsStream("/templates/opensearch-indices/epcis-event-template.json")) {
+      template = mapper.readTree(in);
+    }
+    final Map<String, Property> properties = new HashMap<>();
+    new OpenSearchInitializer(null, mapper, null).parseProperties(template.path("mappings").path("properties"), properties);
+
+    final Property stringValue = properties.get("sensorElementList").nested().properties().get("sensorReport")
+        .nested().properties().get("stringValue");
+    final Property keyword = stringValue.text().fields().get("keyword");
+    assertEquals(256, keyword.keyword().ignoreAbove());
+  }
 }

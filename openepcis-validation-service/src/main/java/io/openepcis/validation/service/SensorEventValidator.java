@@ -21,6 +21,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openepcis.model.epcis.exception.ExceptionMessages;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.temporal.TemporalAccessor;
 import java.util.*;
@@ -65,7 +67,39 @@ public final class SensorEventValidator {
       validationErrors.addAll(validateSensorMetaData(sensorMetaData, eventTime));
     }
     sensorReportList.forEach(sensorReport -> validationErrors.addAll(validateSensorReport(sensorReport)));
+    sensorReportList.forEach(sensorReport -> validationErrors.addAll(validateSensorReportTime(sensorReport, eventTime)));
     return validationErrors;
+  }
+
+  /**
+   * EPCIS 2.0, 7.3.7.1.1: the time of a sensorReport SHALL be earlier than or equal to the
+   * eventTime, as the same rule already held for the time of sensorMetadata. A time without an
+   * offset is rejected by the schema, so one that does not parse is left to it.
+   */
+  private static Set<String> validateSensorReportTime(final JsonNode sensorReport, final TemporalAccessor eventTimeObject) {
+    if (!sensorReport.hasNonNull(TIME)) {
+      return Set.of();
+    }
+    try {
+      if (instant(sensorReport.get(TIME).textValue()).isAfter(eventInstant(eventTimeObject))) {
+        return Set.of(String.format(ExceptionMessages.TIME_VALUE_SHALL_BE_LESS_THAN_OR_EQUAL_TO_EVENTTIME_VALUE, TIME));
+      }
+    } catch (DateTimeException e) {
+      return Set.of();
+    }
+    return Set.of();
+  }
+
+  /*
+   * Times are compared as instants: ZonedDateTime.compareTo also orders by local time, so the same
+   * instant written with two offsets (10:00+02:00 and 08:00Z) would count as later.
+   */
+  private static Instant instant(final String dateTime) {
+    return ZonedDateTime.parse(dateTime).toInstant();
+  }
+
+  private static Instant eventInstant(final TemporalAccessor eventTimeObject) {
+    return eventTimeObject instanceof JsonNode node ? instant(node.textValue()) : Instant.from(eventTimeObject);
   }
 
   private static Set<String> validateSensorReport(final JsonNode sensorReport) {
@@ -99,17 +133,17 @@ public final class SensorEventValidator {
   private static Set<String> validateSensorMetaData(final JsonNode sensorMetaData, final TemporalAccessor eventTimeObject) {
     final List<String> dateAttributes = List.of(TIME, START_TIME, END_TIME);
     final Set<String> exceptions = new HashSet<>();
-    final ZonedDateTime eventTime = ZonedDateTime.from(JsonNode.class.isAssignableFrom(eventTimeObject.getClass()) ? ZonedDateTime.parse(((JsonNode) eventTimeObject).textValue()) : eventTimeObject);
+    final Instant eventTime = eventInstant(eventTimeObject);
     dateAttributes.forEach(attribute -> {
       if (sensorMetaData.has(attribute)) {
         // If startTime present, the startTime SHALL be less  than the eventTime value and  the
         // endTime value.
         if (attribute.equals(START_TIME)) {
-          if (ZonedDateTime.parse(sensorMetaData.get(attribute).textValue()).compareTo(eventTime) >= 0) exceptions.add(ExceptionMessages.STARTTIME_SHALL_BE_LESS_THAN_EVENTTIME);
-          if (ZonedDateTime.parse(sensorMetaData.get(attribute).textValue()).compareTo(ZonedDateTime.parse(sensorMetaData.get(END_TIME).textValue())) >= 0) exceptions.add(ExceptionMessages.STARTTIME_SHALL_BE_LESS_THAN_ENDTIME);
+          if (!instant(sensorMetaData.get(attribute).textValue()).isBefore(eventTime)) exceptions.add(ExceptionMessages.STARTTIME_SHALL_BE_LESS_THAN_EVENTTIME);
+          if (sensorMetaData.hasNonNull(END_TIME) && !instant(sensorMetaData.get(attribute).textValue()).isBefore(instant(sensorMetaData.get(END_TIME).textValue()))) exceptions.add(ExceptionMessages.STARTTIME_SHALL_BE_LESS_THAN_ENDTIME);
         } else 
         // If endTime  and time present, it SHALL be less than or equal to the eventTime value
-        if (ZonedDateTime.parse(sensorMetaData.get(attribute).textValue()).compareTo(eventTime) > 0) exceptions.add(String.format(ExceptionMessages.TIME_VALUE_SHALL_BE_LESS_THAN_OR_EQUAL_TO_EVENTTIME_VALUE, attribute));
+        if (instant(sensorMetaData.get(attribute).textValue()).isAfter(eventTime)) exceptions.add(String.format(ExceptionMessages.TIME_VALUE_SHALL_BE_LESS_THAN_OR_EQUAL_TO_EVENTTIME_VALUE, attribute));
       }
     });
     return exceptions;

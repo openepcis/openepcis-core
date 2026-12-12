@@ -18,7 +18,6 @@ package io.openepcis.capture.rules.builtin;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.openepcis.custom.extension.validators.UserExtensionValidator;
-import io.openepcis.service.util.Constants;
 import io.openepcis.model.epcis.constants.CommonConstants;
 import io.openepcis.validation.rule.EventRule;
 import io.openepcis.validation.rule.Finding;
@@ -73,11 +72,6 @@ public class UserExtensionSchemaRule implements EventRule {
   @Override
   public OnFailure onFailure() {
     return OnFailure.FAIL;
-  }
-
-  @Override
-  public boolean applies(final RuleContext context) {
-    return context.event().has(Constants.EVENT_ID);
   }
 
   @Override

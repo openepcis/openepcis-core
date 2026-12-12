@@ -15,6 +15,8 @@
  */
 package io.openepcis.query.factory;
 
+import io.openepcis.model.epcis.constants.CBVUrnPrefix;
+import io.openepcis.model.epcis.constants.CommonConstants;
 import io.openepcis.core.exception.UrnDLTransformationException;
 import io.openepcis.core.exception.ValidationException;
 import io.openepcis.constants.EPCIS;
@@ -94,7 +96,9 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
   public QueryParam apply(Map.Entry<String, Object> entry) {
     Object value = entry.getValue();
     final QueryParamName paramName = QueryParamName.parse(entry.getKey());
-    if (shouldAllowSingleValues && (paramName.getValueType() == ValueType.STRING_LIST || paramName.getValueType() == ValueType.PAIR) && !(value instanceof Collection) && paramName.getOperator() == OperatorType.EQ) {
+    // EPCIS 2.0 (12.8.5) separates the values of every list parameter with a pipe; MATCH_epc and
+    // the other MATCH_ lists were split only for EQ_ and answered "Invalid value type" otherwise
+    if (shouldAllowSingleValues && !(value instanceof Collection) && (paramName.getValueType() == ValueType.STRING_LIST || (paramName.getValueType() == ValueType.PAIR && paramName.getOperator() == OperatorType.EQ))) {
       if (value instanceof Boolean) {
         value = List.of((Boolean) value);
       } else {
@@ -141,9 +145,11 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
       value = uriValue;
     }
     validate(paramName, value);
-    if (epcOrientedQueryParams.contains(paramName)) value = gs1Extensions.isPresent() ? convertAsPerGs1Extension((List<String>) value) : convertToURN((List<String>) value);
-    if (classLevelEpcOrientedQueryParams.contains(paramName)) value = gs1Extensions.isPresent() ? convertClassLevelEPCAsPerGs1Extension((List<String>) value) : convertClassLevelEPCToURN((List<String>) value);
+    if (epcOrientedQueryParams.contains(paramName) && value instanceof List<?> epcs) value = asIdentityWildcards((List<String>) epcs);
+    if (epcOrientedQueryParams.contains(paramName)) value = withCanonicalDL((List<String>) value, gs1Extensions.isPresent() ? convertAsPerGs1Extension((List<String>) value) : convertToURN((List<String>) value), false);
+    if (classLevelEpcOrientedQueryParams.contains(paramName)) value = withCanonicalDL((List<String>) value, gs1Extensions.isPresent() ? convertClassLevelEPCAsPerGs1Extension((List<String>) value) : convertClassLevelEPCToURN((List<String>) value), true);
     if (epcOrientedStandardVocabQueryParams.contains(paramName)) value = convertToURNForStandardVocab((List<String>) value);
+    if (paramName == QueryParamName.EQ_type && value instanceof List<?> types) value = withGs1VocabularyForm((List<String>) types);
     if (dateTimeQueryParams.contains(paramName)) {
       if (value instanceof Collection<?>) {
         final Object o = ((Collection<?>) value).stream().toList().get(0);
@@ -160,6 +166,90 @@ public class QueryParamMapper implements Function<Map.Entry<String, Object>, Que
       return new TypeQueryParam(entry.getKey(), value, paramName.getUriPrefix(), entry.getKey());
     }
     return new QueryParam(entry.getKey(), value);
+  }
+
+  /**
+   * The converted values plus the canonical Digital Link of every GS1 key among the originals.
+   *
+   * <p>An EPC URN carries the length of the company prefix, a Digital Link does not, and the
+   * repository writes the URN of a captured Digital Link with the prefix length it looks up. A
+   * query URN with another split of the same key, urn:epc:id:sgtin:952123.4000013.X against a
+   * stored 9521230.400013.X, therefore matched nothing although EPCIS 2.0 (8.2.7.1.1) has both
+   * name the same object. The canonical Digital Link is the same for every split and is stored
+   * for every captured key, so the filters match it as well.
+   */
+  private static List<String> withCanonicalDL(final List<String> original, final List<String> converted, final boolean classLevel) {
+    final java.util.LinkedHashSet<String> values = new LinkedHashSet<>(converted);
+    for (final String epc : original) {
+      canonicalDL(epc, classLevel).ifPresent(values::add);
+    }
+    return List.copyOf(values);
+  }
+
+  private static Optional<String> canonicalDL(final String epc, final boolean classLevel) {
+    if (epc == null || epc.contains("*") || !(epc.startsWith("urn:epc:") || epc.startsWith("http"))) {
+      return Optional.empty();
+    }
+    try {
+      // EPC is filtered as an instance and as a class: an instance URN must not yield the
+      // Digital Link of its class (the converter cuts the serial off), nor a class URN an instance
+      if (epc.startsWith("urn:")) {
+        if (classLevel) {
+          return epc.startsWith(CommonConstants.EPC_IDPAT_URN_PREFIX) || epc.startsWith(CommonConstants.EPC_CLASS_URN_PREFIX)
+              ? Optional.ofNullable(ConverterUtil.toURIForClassLevelIdentifier(epc))
+              : Optional.empty();
+        }
+        return epc.startsWith(CommonConstants.EPC_ID_URN_PREFIX) ? Optional.ofNullable(ConverterUtil.toURI(epc)) : Optional.empty();
+      }
+      if (classLevel) {
+        return isInstanceDigitalLink(epc) ? Optional.empty() : Optional.ofNullable(ConverterUtil.toURNForClassLevelIdentifier(epc).get("canonicalDL"));
+      }
+      return Optional.ofNullable(ConverterUtil.toURN(epc).get("canonicalDL"));
+    } catch (RuntimeException e) {
+      // ValidationException included; not a GS1 key the converter knows (idpat, bic, a private URI): matched as given
+      return Optional.empty();
+    }
+  }
+
+  /** A Digital Link of one instance, which the instance converter takes. */
+  private static boolean isInstanceDigitalLink(final String uri) {
+    try {
+      return ConverterUtil.toURN(uri) != null;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /**
+   * EPC pure identity patterns (EPCIS 2.0, 8.2.7.1.1; TDS urn:epc:idpat:) also as wildcards on the
+   * stored instance URNs: urn:epc:idpat:sgtin:9521234.000001.* matches
+   * urn:epc:id:sgtin:9521234.000001.X. The pattern itself stays, since a class in a quantity list
+   * is stored in exactly that spelling.
+   */
+  private static List<String> asIdentityWildcards(final List<String> epcs) {
+    final LinkedHashSet<String> values = new LinkedHashSet<>(epcs);
+    for (final String epc : epcs) {
+      if (epc != null && epc.startsWith(CommonConstants.EPC_IDPAT_URN_PREFIX)) {
+        values.add(CommonConstants.EPC_ID_URN_PREFIX + epc.substring(CommonConstants.EPC_IDPAT_URN_PREFIX.length()));
+      }
+    }
+    return List.copyOf(values);
+  }
+
+  /**
+   * A sensor type given as a bare word, the spelling the EPCIS OpenAPI prescribes for standard
+   * values (Temperature), together with its gs1: form. The repository resolves gs1:Temperature to
+   * every stored spelling of the term, the bare word only to itself, so EQ_type=Temperature missed
+   * events captured as gs1:Temperature or as a GS1 Web Vocabulary URI.
+   */
+  private static List<String> withGs1VocabularyForm(final List<String> types) {
+    final LinkedHashSet<String> values = new LinkedHashSet<>(types);
+    for (final String type : types) {
+      if (type != null && !type.isBlank() && !type.contains(":")) {
+        values.add(CBVUrnPrefix.SENSOR_TYPE + type.trim());
+      }
+    }
+    return List.copyOf(values);
   }
 
   private List<String> convertAsPerGs1Extension(List<String> value) {

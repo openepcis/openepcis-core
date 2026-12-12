@@ -24,6 +24,7 @@ import io.openepcis.validation.rule.Finding;
 import io.openepcis.validation.rule.RuleContext;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.ws.rs.core.Response;
 import java.util.List;
 import org.apache.commons.collections4.CollectionUtils;
 
@@ -117,6 +118,8 @@ public class EventIdUniqueRule implements EventRule {
                 "Event for eventID: "
                     + context.event().get(Constants.EVENT_ID).textValue()
                     + " is already present.")
-            .at("eventID"));
+            .at("eventID")
+            // POST /events answers a taken eventID with 409 ResourceAlreadyExistsException
+            .withStatus(Response.Status.CONFLICT.getStatusCode()));
   }
 }

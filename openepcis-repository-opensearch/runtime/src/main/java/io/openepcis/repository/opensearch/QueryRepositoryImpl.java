@@ -56,6 +56,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
@@ -66,6 +67,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.microprofile.context.ManagedExecutor;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.json.jackson.JacksonJsonpMapper;
@@ -119,6 +121,7 @@ public class QueryRepositoryImpl implements QueryRepository {
                 searchRequestBuilder.sort(builder -> builder.field(fieldSort -> fieldSort.field(Constants.EVENT_TIME).order(SortOrder.Desc)));
             }
             searchRequestBuilder.sort(builder -> builder.field(FieldSort.of(fieldSort -> fieldSort.field(EVENT_ID).order(SortOrder.Desc))));
+            uniqueEventOrder(searchRequestBuilder);
             // the first N (eventCountLimit) has no next page: the context then opens no PIT and saves no token
             pitContext.limit(eventCountLimit);
             return isSuperAdminClient ? pitContext.searchResponse(EPCISEventES.class, contextAwareClient.getAsyncClient("admin")) : pitContext.searchResponse(EPCISEventES.class);
@@ -260,6 +263,24 @@ public class QueryRepositoryImpl implements QueryRepository {
         final List<EPCISEvent> epcisEvents = new ArrayList<>();
         hits.forEach(hit -> epcisEvents.add(objectMapper.convertValue(hit.source(), EPCISEventES.class).getCoreModel(preference)));
         return epcisEvents;
+    }
+
+    /**
+     * The last sort keys, which make the order of events total: search_after skips or repeats a
+     * hit whose sort values tie at a page boundary. An event and the record of its error
+     * declaration share eventID, eventTime and hash (EventDocuments.documentId), so the hash alone
+     * ties too; the declaration time, missing on the event itself, sets the two apart.
+     */
+    /** The index a hit lives in, a metadata field OpenSearch sorts on. */
+    static final String INDEX_FIELD = "_index";
+
+    static void uniqueEventOrder(final SearchRequest.Builder searchRequestBuilder) {
+        searchRequestBuilder.sort(builder -> builder.field(FieldSort.of(fieldSort -> fieldSort.field(HASH).order(SortOrder.Desc))));
+        searchRequestBuilder.sort(builder -> builder.field(FieldSort.of(fieldSort -> fieldSort
+            .field(EPCIS.ERROR_DECLARATION + "." + EPCIS.DECLARATION_TIME)
+            .order(SortOrder.Asc)
+            .missing(FieldValue.of("_first"))
+            .nested(n -> n.path(EPCIS.ERROR_DECLARATION)))));
     }
 
     private void buildNestedSort(SimpleEventQueryRequest request, SortOrder orderDirection, SearchRequest.Builder searchRequestBuilder) {
@@ -431,13 +452,22 @@ public class QueryRepositoryImpl implements QueryRepository {
             metaData.setMetadata(MetadataES.builder().capturedBy(List.of(CapturedByES.builder().timestamp(metaData.getCreatedAt()).userID(userID).defaultGroup(defaultGroup).build())).build());
             // Determine the index name based on configuration and default group.
             final String indexName = RollingIndexUtil.getIndexName(configService.epcis().query().index(), defaultGroup);
-            final IndexRequest<NamedQueryMetaDataES> indexRequest = new IndexRequest.Builder<NamedQueryMetaDataES>().index(indexName).document(metaData).refresh(EventRepositoryImpl.WRITE_REFRESH).build();
+            // The id follows from the name and the write only creates: of two requests racing for
+            // one name exactly one is stored, the other gets 409. The name check before this is a
+            // search and sees neither while both are on their way, so concurrent POSTs stored the
+            // name twice, and a later DELETE removed one copy and left the name in place.
+            final IndexRequest<NamedQueryMetaDataES> indexRequest = new IndexRequest.Builder<NamedQueryMetaDataES>().index(indexName).id(namedQueryDocumentId(namedQueryMetaData.getName())).opType(OpType.Create).document(metaData).refresh(EventRepositoryImpl.WRITE_REFRESH).build();
             // invoke the method to perform the indexing operation with retry logic if index not found
             return performIndexWithRetry(indexName, indexRequest);
         } catch (Exception exception) {
             log.error("Unexpected error while saving EPCIS query: {}", exception.getMessage(), exception);
             return Uni.createFrom().failure(exception);
         }
+    }
+
+    /** The document id of a named query, the same for the same name and fit for any name. */
+    static String namedQueryDocumentId(final String name) {
+        return "nq-" + UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
@@ -472,17 +502,26 @@ public class QueryRepositoryImpl implements QueryRepository {
                 return indexResponse.id();
             }).onFailure().recoverWithUni(throwable -> {
                 log.debug("Initial indexing failed for index {}: {}", indexName, throwable.getMessage());
+                // the client wraps the store's answer (ResponseException in a transport exception)
+                if (StoreFailures.status(throwable) == 409 && indexRequest.opType() == OpType.Create) {
+                    // a create-only write conflicts: a named query of that name exists
+                    return Uni.createFrom().failure(new DuplicateNameException(QUERY_NAME_ALREADY_EXIST));
+                }
                 // Check if the error is due to a OpenSearch Exception with missing index (HTTP 404).
-                if (OpenSearchException.class.isAssignableFrom(throwable.getClass())) {
-                    final OpenSearchException openSearchEx = (OpenSearchException) throwable;
-                    if (openSearchEx.status() == 404) {
+                {
+                    if (StoreFailures.status(throwable) == 404) {
                         log.warn("Index {} not found. Attempting to create the index.", indexName);
                         try {
                             // Attempt to create the missing index
                             return 
                             // after the index is created, retry the indexing operation.
                             // Log and return the document id on successful indexing after index creation.
-                            Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().indices().create(b -> b.index(indexName))).chain(ignore -> {
+                            // a concurrent first write may have created the index already: go on and write
+                            Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().indices().create(b -> b.index(indexName)))
+                                .replaceWithVoid()
+                                .onFailure(e -> StoreFailures.status(e) == 400 && ExceptionUtils.getThrowableList(e).stream().anyMatch(c -> String.valueOf(c.getMessage()).contains("resource_already_exists")))
+                                .recoverWithNull()
+                                .chain(ignore -> {
                                 try {
                                     return Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().index(indexRequest));
                                 } catch (IOException e) {
@@ -492,6 +531,10 @@ public class QueryRepositoryImpl implements QueryRepository {
                                 log.debug("Successfully indexed document after creating index {} with id: {}", indexName, indexResponse.id());
                                 return indexResponse.id();
                             }).onFailure().recoverWithUni(e -> {
+                                if (StoreFailures.status(e) == 409) {
+                                    // two first writes of one name: the second finds the first
+                                    return Uni.createFrom().failure(new DuplicateNameException(QUERY_NAME_ALREADY_EXIST));
+                                }
                                 // Log any error that occurs during index creation or the subsequent indexing retry.
                                 log.error("Failed to create index {} and index document: {}", indexName, e.getMessage());
                                 return Uni.createFrom().failure(new PersistenceException(ERROR_WHILE_SAVING_QUERY, e));
@@ -522,11 +565,8 @@ public class QueryRepositoryImpl implements QueryRepository {
             long count = countResponse.count();
             return count > 0;
         }).onFailure().recoverWithUni(throwable -> {
-            if (OpenSearchException.class.isAssignableFrom(throwable.getClass())) {
-                final OpenSearchException openSearchEx = (OpenSearchException) throwable;
-                if (openSearchEx.status() == 404) {
-                    return Uni.createFrom().item(Boolean.FALSE);
-                }
+            if (StoreFailures.status(throwable) == 404) {
+                return Uni.createFrom().item(Boolean.FALSE);
             }
             return Uni.createFrom().failure(throwable);
         });
@@ -1128,7 +1168,9 @@ public class QueryRepositoryImpl implements QueryRepository {
     @Override
     public Uni<QueryResult> getTopLevelResourceFromNextPageToken(String nextPageToken, Optional<Integer> perPage, String fieldName, FormatPreference formatPreference) {
         final PitPaginationProvider.Context pitContext = pitPaginationProvider.loadContext(nextPageToken, configService.epcis().topLevel().perPageMax(), Optional.of(perPage.orElse(configService.epcis().topLevel().perPageDefault())));
-        return pitContext.guard(pitContext.newSearchRequest().chain(searchRequestBuilder -> executeSearch(pitContext, EPCISEventES.class)).chain(searchResponse -> responseContainer(pitContext, searchResponse, formatPreference)));
+        // the stored request already has collapse, sort and the range after the last value
+        return pitContext.guard(pitContext.newSearchRequest().chain(searchRequestBuilder -> executeSearch(pitContext, EPCISEventES.class))
+            .chain(searchResponse -> responseContainer(pitContext, searchResponse, formatPreference)));
     }
 
     @Override
@@ -1185,7 +1227,9 @@ public class QueryRepositoryImpl implements QueryRepository {
         final PaginationSupport paginationResult = new PaginationSupport();
         final PitPaginationProvider.Context pitContext = pitPaginationProvider.createContext(configService.epcis().topLevel().perPageMax(), Optional.of(optionalPerPage.orElse(configService.epcis().topLevel().perPageDefault())), configService.epc().index());
         return pitContext.newSearchRequest().chain(searchRequestBuilder -> {
-            searchRequestBuilder.query(q -> q.matchAll(new MatchAllQuery.Builder().build())).sort(SortOptions.of(b -> b.field(FieldSort.of(f -> f.field(AS_CAPTURED).order(SortOrder.Desc))))).size(optionalPerPage.orElse(configService.epcis().perPageDefault()));
+            searchRequestBuilder.query(q -> q.matchAll(new MatchAllQuery.Builder().build())).sort(SortOptions.of(b -> b.field(FieldSort.of(f -> f.field(AS_CAPTURED).order(SortOrder.Desc)))))
+                // the same EPC sits in one document per monthly index: the index sets the two apart for search_after
+                .sort(SortOptions.of(b -> b.field(FieldSort.of(f -> f.field(INDEX_FIELD).order(SortOrder.Asc))))).size(optionalPerPage.orElse(configService.epcis().perPageDefault()));
             return executeSearch(pitContext, EpcES.class);
         }).chain(searchResponse -> pitContext.applyPaginationSupport(searchResponse, paginationResult, EpcES.class)).map(searchHits -> searchHits.hits().hits().stream().map(Hit::source).map(epcES -> EPCFormatUtil.getEpcInExpectedFormat(epcES, formatPreference.getEpcFormat().getEPCFormat())).toList()).map(epcs -> createTopLevelResourcePageResult(epcs, paginationResult));
     }
@@ -1199,8 +1243,18 @@ public class QueryRepositoryImpl implements QueryRepository {
         return topLevelResource;
     }
 
+    /**
+     * One hit per distinct value of {@code fieldName}, in the order of the values, for the first
+     * page and every page after it. The pages after the first used to search without collapse and
+     * sort, so they listed the values of plain events and /bizSteps?perPage=1 repeated its first
+     * member on every page. Paging over a collapsed search needs the sort on the collapse field;
+     * the next page continues with a range after the last value (PitPaginationProvider), as
+     * OpenSearch refuses collapse together with search_after.
+     */
     private void configureSearchRequest(SearchRequest.Builder searchRequestBuilder, int size, String fieldName) {
-        searchRequestBuilder.query(q -> q.matchAll(new MatchAllQuery.Builder().build())).collapse(c -> c.field(fieldName)).size(size);
+        // only events that carry the field: the null group would sort last and, as the probe hit,
+        // promise a next page the range filter of that page cannot reach
+        searchRequestBuilder.query(q -> q.exists(e -> e.field(fieldName))).collapse(c -> c.field(fieldName)).sort(SortOptions.of(b -> b.field(FieldSort.of(f -> f.field(fieldName).order(SortOrder.Asc))))).size(size);
     }
 
     private <T> Uni<SearchResponse<T>> executeSearch(PitPaginationProvider.Context pitContext, Class<T> clazz, OpenSearchAsyncClient superUserAsyncClient) {

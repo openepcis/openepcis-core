@@ -17,11 +17,14 @@ package io.openepcis.capture.service;
 
 import static io.openepcis.model.epcis.exception.ExceptionMessages.ERROR_WHILE_PERSISTING_EVENT;
 import static io.openepcis.repository.util.InvalidEventInfoUtil.condenseInvalidInfos;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openepcis.capture.api.CaptureEventService;
 import io.openepcis.capture.context.CaptureContext;
 import io.openepcis.capture.context.EPCISEventObjectNodeUtil;
+import io.openepcis.constants.EPCIS;
 import io.openepcis.capture.context.StorageService;
 import io.openepcis.constants.CBVVersion;
 import io.openepcis.constants.EPCISFormat;
@@ -31,7 +34,10 @@ import io.openepcis.model.dto.CaptureJobStatusMessage;
 import io.openepcis.model.dto.InvalidEPCISEventInfo;
 import io.openepcis.model.epcis.EPCISEvent;
 import io.openepcis.model.epcis.constants.CommonConstants;
+import io.openepcis.model.epcis.exception.CaptureLimitExceededException;
 import io.openepcis.model.epcis.exception.CaptureValidationException;
+import jakarta.ws.rs.core.Response;
+import io.openepcis.core.exception.ResourceAlreadyExistsException;
 import io.openepcis.reactive.publisher.ObjectNodePublisher;
 import io.openepcis.repository.api.EventRepository;
 import io.openepcis.repository.util.JSONUtil;
@@ -130,7 +136,7 @@ public class CaptureJSONEventService implements CaptureEventService {
    */
   @Override
   public Uni<CaptureContext> captureDocument(final Multi<ByteBuffer> body, final CaptureContext context) {
-    return spool(body).chain(spooled -> {
+    return spool(body).emitOn(managedExecutor).call(this::checkSyntax).chain(spooled -> {
       final InputStream forParser;
       final InputStream forStorage;
       try {
@@ -149,6 +155,48 @@ public class CaptureJSONEventService implements CaptureEventService {
       }
       return captureDocument(forParser, forStorage, context);
     });
+  }
+
+  /**
+   * Reads the spooled document once to its end and fails with the parser's exception when it is
+   * not well-formed, before anything is stored or answered. EPCIS 2.0 (12.6.1) keeps 202 for a
+   * syntactically correct payload; a truncated document used to be accepted, and the client polled
+   * a job that could only fail. The read is a token scan without building anything, on a worker.
+   */
+  protected Uni<Void> checkSyntax(final SpooledBody spooled) {
+    final int limit = eventLimit();
+    try (InputStream in = spooled.open(); JsonParser parser = objectMapper.getFactory().createParser(in)) {
+      int events = 0;
+      JsonToken token;
+      while ((token = parser.nextToken()) != null) {
+        if (token == JsonToken.FIELD_NAME && EPCIS.EVENT_LIST_IN_CAMEL_CASE.equals(parser.currentName())
+            && parser.nextToken() == JsonToken.START_ARRAY) {
+          while (parser.nextToken() == JsonToken.START_OBJECT) {
+            parser.skipChildren();
+            if (++events > limit) {
+              spooled.discard();
+              return Uni.createFrom().failure(tooManyEvents(limit));
+            }
+          }
+        }
+      }
+      return Uni.createFrom().voidItem();
+    } catch (IOException e) {
+      spooled.discard();
+      return Uni.createFrom().failure(e);
+    }
+  }
+
+  /** The most events one capture may hold, as OPTIONS /capture announces it (GS1-EPCIS-Capture-Limit). */
+  protected int eventLimit() {
+    final Integer limit = captureConfigService.limit();
+    return limit == null || limit <= 0 ? Integer.MAX_VALUE : limit;
+  }
+
+  /** EPCIS 2.0 OpenAPI, POST /capture 413: the document holds more events than announced. */
+  static CaptureLimitExceededException tooManyEvents(final int limit) {
+    return new CaptureLimitExceededException("The document holds more than " + limit
+        + " events, the most one capture may hold (" + CommonConstants.GS1_EPCIS_Capture_Limit + ").");
   }
 
   /** Stores the document from one stream and hands the events of the other to the context. */
@@ -200,7 +248,9 @@ public class CaptureJSONEventService implements CaptureEventService {
   }
 
   protected Uni<EPCISEvent> captureSingleEventFromJSON(Optional<String> gs1Extensions, Map<String, Object> metadata, String captureID, String storageKey, String eventJsonString, String defaultGroup) {
-    return Uni.createFrom().item(eventJsonString).chain(item -> processEventJson(item, gs1Extensions, metadata, captureID, storageKey, defaultGroup)).onFailure().recoverWithUni(throwable -> Uni.createFrom().failure(CaptureValidationException.of(ERROR_WHILE_PERSISTING_EVENT, throwable)));
+    return Uni.createFrom().item(eventJsonString).chain(item -> processEventJson(item, gs1Extensions, metadata, captureID, storageKey, defaultGroup))
+        // a taken eventID or a stored duplicate stays a 409
+        .onFailure(throwable -> !(throwable instanceof ResourceAlreadyExistsException)).recoverWithUni(throwable -> Uni.createFrom().failure(CaptureValidationException.of(ERROR_WHILE_PERSISTING_EVENT, throwable)));
   }
 
   private Uni<EPCISEvent> processEventJson(String eventJsonString, Optional<String> gs1Extensions, Map<String, Object> metadata, String captureID, String storageKey, String defaultGroup) {
@@ -223,10 +273,18 @@ public class CaptureJSONEventService implements CaptureEventService {
         if (invalidEventsInfo.isEmpty()) {
           metadata.put(Constants.VISIBLE, true);
           return persistEvent(metadata, captureID, objectNode, eventNode, contextAsMap, invalidEventsInfo, defaultGroup);
+        } else if (onlyConflicts(invalidEventsInfo)) {
+          // the event is valid, its eventID is taken: EPCIS 2.0 OpenAPI, POST /events 409
+          throw new ResourceAlreadyExistsException(invalidEventsInfo.stream().map(InvalidEPCISEventInfo::getDetail).collect(Collectors.joining()));
         } else {
           throw new CaptureValidationException(invalidEventsInfo.stream().map(InvalidEPCISEventInfo::getDetail).collect(Collectors.joining()));
         }
-      }).onFailure().recoverWithUni(throwable -> Uni.createFrom().failure(CaptureValidationException.of(ERROR_WHILE_PERSISTING_EVENT, throwable))));
+      }).onFailure(throwable -> !(throwable instanceof ResourceAlreadyExistsException)).recoverWithUni(throwable -> Uni.createFrom().failure(
+          // a twin POST can win the write after validation passed: the store then records a 409
+          // entry (settleConflict), and the answer is the same 409 as for a duplicate found early
+          onlyConflicts(invalidEventsInfo)
+              ? new ResourceAlreadyExistsException(invalidEventsInfo.stream().map(InvalidEPCISEventInfo::getDetail).collect(Collectors.joining()))
+              : CaptureValidationException.of(ERROR_WHILE_PERSISTING_EVENT, throwable))));
     } catch (Exception e) {
       log.error(e.getMessage(), e);
       return Uni.createFrom().failure(e);
@@ -275,6 +333,11 @@ public class CaptureJSONEventService implements CaptureEventService {
     }
   }
 
+  private static boolean onlyConflicts(final List<InvalidEPCISEventInfo> invalidEventsInfo) {
+    return !invalidEventsInfo.isEmpty()
+        && invalidEventsInfo.stream().allMatch(info -> Integer.valueOf(Response.Status.CONFLICT.getStatusCode()).equals(info.getStatus()));
+  }
+
   private Uni<List<InvalidEPCISEventInfo>> validateEvent(ObjectNode objectNode, ObjectNode eventNode, String eventHash, Map<String, Object> contextAsMap, List<InvalidEPCISEventInfo> invalidEventsInfo, Map<String, Object> metadata) {
     // Whether this is a correction is a property of the event, not of the path
     // it arrived on. This used to pass a hard false, so a correction captured as
@@ -287,7 +350,7 @@ public class CaptureJSONEventService implements CaptureEventService {
   }
 
   private void createCaptureJob(String captureID, String storageKey, OffsetDateTime createdAt, List<InvalidEPCISEventInfo> invalidEventsInfo, String defaultGroup, Map<String, Object> metadata) {
-    final CaptureJobStatusMessage captureJobStatusMessage = populateCaptureJobStatusMessageForSingleEvent(captureID, createdAt, Constants.CAPTURE_ERROR_BEHAVIOUR_ROLLBACK, cloudStorageConfig.bucket(), storageKey, invalidEventsInfo);
+    final CaptureJobStatusMessage captureJobStatusMessage = populateCaptureJobStatusMessageForSingleEvent(captureID, createdAt, CommonConstants.ROLLBACK, cloudStorageConfig.bucket(), storageKey, invalidEventsInfo);
     reactiveRepository.saveCaptureJob(captureJobStatusMessage, captureJobStatusMessage.getCaptureID(), captureJobStatusMessage.getCreatedAt(), defaultGroup, metadata).onFailure().invoke(throwable -> log.error("Error occur while saving captureJob details for captureID: {}", captureJobStatusMessage.getCaptureID(), throwable)).subscribe().with(s -> log.info("successfully saved the captureJob details for captureID: {}", captureJobStatusMessage.getCaptureID()));
   }
 
