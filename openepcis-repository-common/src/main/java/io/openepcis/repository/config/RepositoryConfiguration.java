@@ -112,6 +112,18 @@ public interface RepositoryConfiguration {
 
     interface Job {
       String index();
+
+      /**
+       * {@code shared} (one index a month for all tenants) or {@code tenant} (one per tenant and
+       * month, the layout before). See CaptureJobIndexLayout: {@code tenant} exists for the
+       * rollout, every deployment that writes capture jobs must have the same value.
+       */
+      @WithDefault("shared")
+      io.openepcis.repository.util.CaptureJobIndexLayout indexLayout();
+
+      /** How long a read or write of a capture job may take before it fails. */
+      @WithDefault("30s")
+      java.time.Duration timeout();
     }
   }
 

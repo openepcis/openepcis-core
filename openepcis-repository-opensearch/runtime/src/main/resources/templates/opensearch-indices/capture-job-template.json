@@ -3,7 +3,7 @@
     "capture-job*"
   ],
   "settings": {
-    "number_of_shards": "5",
+    "number_of_shards": "1",
     "number_of_replicas": "1",
     "default_pipeline": "add_metadata_pipeline"
   },
@@ -56,16 +56,18 @@
         "type" : "keyword",
         "store" : true
       },
+      "defaultGroup" : {
+        "type" : "keyword"
+      },
+      "userID" : {
+        "type" : "keyword"
+      },
       "createdAt" : {
         "type" : "date",
         "store" : true
       },
       "finishedAt" : {
         "type" : "date",
-        "store" : true
-      },
-      "duration" : {
-        "type" : "long",
         "store" : true
       },
       "duration" : {

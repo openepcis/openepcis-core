@@ -29,7 +29,6 @@ import io.openepcis.repository.api.EventRepository;
 import io.openepcis.repository.config.RepositoryConfiguration;
 import io.openepcis.repository.model.CaptureJobES;
 import io.openepcis.repository.model.EPCISEventES;
-import io.openepcis.repository.util.RollingIndexUtil;
 import io.openepcis.validation.service.ValidationMessageFormatter;
 import io.quarkiverse.opensearch.OpenSearchClientName;
 import io.smallrye.mutiny.Uni;
@@ -96,8 +95,11 @@ public class EventRepositoryImpl implements EventRepository {
       final CaptureJobES captureJobES = new CaptureJobES(captureJob, metadata);
       // See WRITE_REFRESH. Here it decides whether GET /capture/{id} can answer at
       // all: an outbox asks a second after submitting, and a 404 reads as "refused".
-      final IndexRequest<CaptureJobES> indexRequest = new IndexRequest.Builder<CaptureJobES>().index(RollingIndexUtil.getRollingIndexName(configService.capture().job().index(), recordDate, defaultGroup)).id(captureID).document(captureJobES).refresh(WRITE_REFRESH).build();
-      return Uni.createFrom().completionStage(superUserAsyncClient.index(indexRequest)).map(indexResponse -> {
+      // One index a month for all tenants (CaptureJobIndexLayout): the job carries its tenant in
+      // defaultGroup, and the reads filter by it.
+      final RepositoryConfiguration.Capture.Job job = configService.capture().job();
+      final IndexRequest<CaptureJobES> indexRequest = new IndexRequest.Builder<CaptureJobES>().index(job.indexLayout().indexName(job.index(), recordDate, defaultGroup)).id(captureID).document(captureJobES).refresh(WRITE_REFRESH).build();
+      return Uni.createFrom().completionStage(superUserAsyncClient.index(indexRequest)).ifNoItem().after(job.timeout()).fail().map(indexResponse -> {
         log.debug("indexed: {} with id : {} ", indexRequest.index(), indexResponse.id());
         return indexResponse.id();
       }).onFailure().recoverWithUni(throwable -> Uni.createFrom().failure(new PersistenceException(ERROR_WHILE_PERSISTING_EPCIS_DOCUMENT, throwable)));
