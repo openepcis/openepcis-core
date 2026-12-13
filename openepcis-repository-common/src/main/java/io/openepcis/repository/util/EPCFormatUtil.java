@@ -15,6 +15,7 @@
  */
 package io.openepcis.repository.util;
 
+import io.openepcis.digitallink.utils.Gs1UriEscape;
 import io.openepcis.constants.EPCIS;
 import io.openepcis.core.exception.UnsupportedGS1IdentifierException;
 import io.openepcis.core.exception.UrnDLTransformationException;
@@ -170,16 +171,26 @@ public class EPCFormatUtil {
     }
   }
 
+  /**
+   * The Digital Link of an EPC with its values percent-encoded as GS1 Digital Link URI Syntax
+   * requires, or the EPC as captured when it has none. Events stored before the translator
+   * encoded values hold canonicalDL in the TDS form ({@code /21/A!B}); they are answered in the
+   * same form as new ones ({@code /21/A%21B}). Idempotent for values already encoded.
+   */
+  static String translatedDigitalLink(final EpcES epc) {
+    return StringUtils.isNotBlank(epc.getCanonicalDL()) ? Gs1UriEscape.toDigitalLinkForm(epc.getCanonicalDL()) : epc.getAsCaptured();
+  }
+
   public static URI getEpcAsExpected(EpcES epc, String epcFormat) {
     try {
       final EPCFormat format = EPCFormat.fromString(epcFormat).orElse(EPCFormat.No_Preference);
       if (Objects.nonNull(epc)) {
         return switch (format) {
           // if value that could not be translated then retain the captured value in every case
-          case Always_GS1_Digital_Link -> new URI(applyDigitalLinkHostOverride(StringUtils.isNotBlank(epc.getCanonicalDL()) ? epc.getCanonicalDL() : epc.getAsCaptured()));
+          case Always_GS1_Digital_Link -> new URI(applyDigitalLinkHostOverride(translatedDigitalLink(epc)));
           case Always_EPC_URN -> new URI(StringUtils.isNotBlank(epc.getAsURN()) ? epc.getAsURN() : epc.getAsCaptured());
           case Never_Translates -> new URI(applyDigitalLinkHostOverride(epc.getAsCaptured()));
-          default -> new URI(applyDigitalLinkHostOverride(StringUtils.isNotBlank(epc.getCanonicalDL()) ? epc.getCanonicalDL() : epc.getAsCaptured()));
+          default -> new URI(applyDigitalLinkHostOverride(translatedDigitalLink(epc)));
         };
       } else {
         return null;
@@ -214,13 +225,13 @@ public class EPCFormatUtil {
     if (Objects.nonNull(epc)) {
       // if value that could not be translated then retain the captured value in every case
       if (epcFormat.equalsIgnoreCase("Always_GS1_Digital_Link")) {
-        return applyDigitalLinkHostOverride(StringUtils.isNotBlank(epc.getCanonicalDL()) ? epc.getCanonicalDL() : epc.getAsCaptured());
+        return applyDigitalLinkHostOverride(translatedDigitalLink(epc));
       } else if (epcFormat.equalsIgnoreCase("Always_EPC_URN")) {
         return StringUtils.isNotBlank(epc.getAsURN()) ? epc.getAsURN() : epc.getAsCaptured();
       } else if (epcFormat.equalsIgnoreCase("Never_Translates")) {
         return applyDigitalLinkHostOverride(epc.getAsCaptured());
       }
-      return applyDigitalLinkHostOverride(StringUtils.isNotBlank(epc.getCanonicalDL()) ? epc.getCanonicalDL() : epc.getAsCaptured());
+      return applyDigitalLinkHostOverride(translatedDigitalLink(epc));
     } else {
       return null;
     }

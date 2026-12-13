@@ -645,10 +645,19 @@ public class QueryRepositoryImpl implements QueryRepository {
 
     @Override
     public Uni<List<EPCISEvent>> getEventsById(String eventId, String defaultGroup) {
+        return getEventsById(eventId, defaultGroup, EPCISEventES::getCoreModel);
+    }
+
+    @Override
+    public Uni<List<EPCISEvent>> getEventsById(String eventId, String defaultGroup, FormatPreference preference) {
+        return getEventsById(eventId, defaultGroup, event -> event.getCoreModel(preference));
+    }
+
+    private Uni<List<EPCISEvent>> getEventsById(String eventId, String defaultGroup, java.util.function.Function<EPCISEventES, EPCISEvent> toCoreModel) {
         final SearchRequest searchRequest = getSearchRequestForFetchEvents(eventId, defaultGroup);
         try {
             return Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().search(searchRequest, EPCISEventES.class)).map(searchResponse -> {
-                final List<EPCISEvent> events = searchResponse.hits().hits().stream().map(Hit::source).filter(Objects::nonNull).map(EPCISEventES::getCoreModel).toList();
+                final List<EPCISEvent> events = searchResponse.hits().hits().stream().map(Hit::source).filter(Objects::nonNull).map(toCoreModel).toList();
                 if (events.isEmpty()) {
                     throw new NoEventFoundException(String.format(ExceptionMessages.NO_EVENT_FOUND_WITH_EVENT_ID, eventId));
                 }

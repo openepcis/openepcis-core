@@ -140,6 +140,11 @@ public class QueryServiceImpl implements QueryService {
   }
 
   @Override
+  public Uni<java.util.List<EPCISEvent>> getEventsById(String eventId, String defaultGroup, io.openepcis.model.epcis.format.FormatPreference preference) {
+    return queryRepository.getEventsById(eventId, defaultGroup, preference);
+  }
+
+  @Override
   public Uni<EPCISEventResponse> getEventbyId(String eventType, String eventId, String defaultGroup) {
     final Uni<EPCISEvent> epcisEventUni;
     if (EventPredicates.INVALID_EVENT_TYPE.test(eventType)) throw new NoSuchEventTypeException(eventType + " is invalid event type.");

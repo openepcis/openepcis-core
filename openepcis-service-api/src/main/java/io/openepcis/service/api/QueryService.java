@@ -45,6 +45,11 @@ public interface QueryService {
   /** Every record with this eventID, oldest first: the event and any error declaration of it. */
   Uni<java.util.List<EPCISEvent>> getEventsById(String eventId, String defaultGroup);
 
+  /** As {@link #getEventsById(String, String)}, in the notation the client asked for. */
+  default Uni<java.util.List<EPCISEvent>> getEventsById(String eventId, String defaultGroup, io.openepcis.model.epcis.format.FormatPreference preference) {
+    return getEventsById(eventId, defaultGroup);
+  }
+
   Uni<EPCISEventResponse> getEventbyId(String eventType, String eventID, String defaultGroup)
       throws ExecutionException, InterruptedException;
 

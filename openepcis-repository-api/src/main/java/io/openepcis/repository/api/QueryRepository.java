@@ -82,6 +82,14 @@ public interface QueryRepository {
     return getEventById(eventId, defaultGroup).map(List::of);
   }
 
+  /**
+   * Every record with this eventID, oldest first, with identifiers and vocabulary in the notation
+   * the client asked for (GS1-EPC-Format, GS1-CBV-XML-Format), as GET /events answers them.
+   */
+  default Uni<List<EPCISEvent>> getEventsById(String eventId, String defaultGroup, FormatPreference preference) {
+    return getEventsById(eventId, defaultGroup);
+  }
+
   Uni<List<EPCISEvent>> getEPCISEventByHash(String... setOfHash);
 
   /**

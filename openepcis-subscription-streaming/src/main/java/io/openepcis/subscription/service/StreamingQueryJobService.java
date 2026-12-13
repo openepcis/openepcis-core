@@ -18,6 +18,9 @@ package io.openepcis.subscription.service;
 import io.openepcis.capture.context.message.EventSavedMessage;
 import io.openepcis.model.epcis.EpcisQueryResult;
 import io.openepcis.model.epcis.NamedQuerySubscription;
+import io.openepcis.model.epcis.format.CBVFormat;
+import io.openepcis.model.epcis.format.EPCFormat;
+import io.openepcis.model.epcis.format.FormatPreference;
 import io.openepcis.model.epcis.QueryResultsBody;
 import io.openepcis.model.epcis.exception.PersistenceException;
 import io.openepcis.opentelemetry.logging.OpenEPCISLogger;
@@ -103,7 +106,17 @@ public class StreamingQueryJobService {
   }
 
   private EpcisQueryResult populateEpcisQueryResultObject(NamedQuerySubscription querySubscription, EPCISEventES event) {
-    return EpcisQueryResult.builder().subscriptionID(querySubscription.getSubscriptionID().toString()).queryName(querySubscription.getQueryName()).resultsBody(new QueryResultsBody(List.of(event.getCoreModel()))).build();
+    return EpcisQueryResult.builder().subscriptionID(querySubscription.getSubscriptionID().toString()).queryName(querySubscription.getQueryName()).resultsBody(new QueryResultsBody(List.of(event.getCoreModel(formatPreference(querySubscription))))).build();
+  }
+
+  /**
+   * The GS1-EPC-Format and GS1-CBV-XML-Format the subscription was created with (EPCIS 2.0, 12.3: for
+   * all endpoints), as scheduled subscriptions deliver them. Without a stored value the server chooses.
+   */
+  static FormatPreference formatPreference(final NamedQuerySubscription querySubscription) {
+    final EPCFormat epcFormat = EPCFormat.fromString(querySubscription.getEpcFormat()).orElse(EPCFormat.No_Preference);
+    final CBVFormat cbvFormat = CBVFormat.fromString(querySubscription.getCbvFormat()).orElse(CBVFormat.No_Preference);
+    return FormatPreference.getInstance(epcFormat, cbvFormat);
   }
 
   public StreamingQueryJobService(SubscriptionRepository subscriptionRepository, QueryRepository queryRepository, QueryDelivery queryDelivery, JacksonConverter jacksonConverter, ManagedExecutor managedExecutor) {
