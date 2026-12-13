@@ -15,6 +15,7 @@
  */
 package io.openepcis.repository.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.openepcis.model.dto.CaptureJob;
 import io.openepcis.model.dto.CaptureJobStatusMessage;
 import io.openepcis.model.dto.InvalidEPCISEventInfo;
@@ -42,6 +43,13 @@ public class CaptureJobES {
   protected String storageKey;
   private MetadataES metadata;
   private Long duration;
+  /**
+   * The tenant the job belongs to, the same value as {@code metadata.capturedBy.defaultGroup}.
+   * Capture jobs of all tenants share an index, and every read filters by this field. Left out
+   * when null, so that a partial update does not erase it.
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private String defaultGroup;
 
   public CaptureJobES(CaptureJob captureJob, Map<String, Object> metadata) {
     this.captureID = captureJob.getCaptureID();
@@ -61,6 +69,7 @@ public class CaptureJobES {
     }
     CapturedByES capturedByES = getCapturedByES(captureJob, metadata);
     this.setMetadata(MetadataES.builder().capturedBy(List.of(CapturedByES.builder().captureID(captureJob.getCaptureID()).timestamp(captureJob.getCreatedAt()).userID(capturedByES.getUserID()).defaultGroup(capturedByES.getDefaultGroup()).build())).build());
+    this.defaultGroup = capturedByES.getDefaultGroup();
     // this method will populate the duration
     populateDuration();
   }
@@ -72,6 +81,14 @@ public class CaptureJobES {
   // Method to calculate duration between createdAt and finishedAt
   public void populateDuration() {
     this.duration = Objects.nonNull(createdAt) && Objects.nonNull(finishedAt) ? Duration.between(createdAt, finishedAt).toMillis() : null;
+  }
+
+  public String getDefaultGroup() {
+    return this.defaultGroup;
+  }
+
+  public void setDefaultGroup(final String defaultGroup) {
+    this.defaultGroup = defaultGroup;
   }
 
   public String getCaptureID() {
@@ -233,6 +250,7 @@ public class CaptureJobES {
     Object this$metadata = this.getMetadata();
     Object other$metadata = other.getMetadata();
     if (this$metadata == null ? other$metadata != null : !this$metadata.equals(other$metadata)) return false;
+    if (!Objects.equals(this.getDefaultGroup(), other.getDefaultGroup())) return false;
     return true;
   }
 
@@ -268,12 +286,13 @@ public class CaptureJobES {
     result = result * PRIME + ($storageKey == null ? 43 : $storageKey.hashCode());
     Object $metadata = this.getMetadata();
     result = result * PRIME + ($metadata == null ? 43 : $metadata.hashCode());
+    result = result * PRIME + Objects.hashCode(this.getDefaultGroup());
     return result;
   }
 
   @Override
   public String toString() {
-    return "CaptureJobES(captureID=" + this.getCaptureID() + ", running=" + this.isRunning() + ", success=" + this.isSuccess() + ", createdAt=" + this.getCreatedAt() + ", captureErrorBehaviour=" + this.getCaptureErrorBehaviour() + ", finishedAt=" + this.getFinishedAt() + ", errors=" + this.getErrors() + ", validEventCount=" + this.getValidEventCount() + ", invalidEventCount=" + this.getInvalidEventCount() + ", processedEventCount=" + this.getProcessedEventCount() + ", capturedEventCount=" + this.getCapturedEventCount() + ", storageBucket=" + this.getStorageBucket() + ", storageKey=" + this.getStorageKey() + ", metadata=" + this.getMetadata() + ", duration=" + this.getDuration() + ")";
+    return "CaptureJobES(captureID=" + this.getCaptureID() + ", running=" + this.isRunning() + ", success=" + this.isSuccess() + ", createdAt=" + this.getCreatedAt() + ", captureErrorBehaviour=" + this.getCaptureErrorBehaviour() + ", finishedAt=" + this.getFinishedAt() + ", errors=" + this.getErrors() + ", validEventCount=" + this.getValidEventCount() + ", invalidEventCount=" + this.getInvalidEventCount() + ", processedEventCount=" + this.getProcessedEventCount() + ", capturedEventCount=" + this.getCapturedEventCount() + ", storageBucket=" + this.getStorageBucket() + ", storageKey=" + this.getStorageKey() + ", metadata=" + this.getMetadata() + ", duration=" + this.getDuration() + ", defaultGroup=" + this.getDefaultGroup() + ")";
   }
 
   public CaptureJobES(String captureID, boolean running, boolean success, OffsetDateTime createdAt, String captureErrorBehaviour, OffsetDateTime finishedAt, List<InvalidEPCISEventInfo> errors, int validEventCount, int invalidEventCount, int processedEventCount, int capturedEventCount, String storageBucket, String storageKey, MetadataES metadata, Long duration) {

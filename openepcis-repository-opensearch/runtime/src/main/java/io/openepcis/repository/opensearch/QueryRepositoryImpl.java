@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openepcis.constants.EPCIS;
-import io.openepcis.core.exception.ImplementationException;
 import io.openepcis.core.exception.ResourceNotFoundException;
 import io.openepcis.model.epcis.exception.QueryExecutionException;
 import io.openepcis.core.model.PaginationSupport;
@@ -39,6 +38,7 @@ import io.openepcis.query.builder.QueryBuilder;
 import io.openepcis.query.data.SimpleEventQueryRequest;
 import io.openepcis.query.factory.QueryFactory;
 import io.openepcis.repository.Constants;
+import io.openepcis.repository.exception.StoreBusyException;
 import io.openepcis.repository.api.QueryRepository;
 import io.openepcis.repository.config.RepositoryConfiguration;
 import io.openepcis.repository.model.*;
@@ -49,6 +49,7 @@ import io.openepcis.repository.util.EPCFormatUtil;
 import io.openepcis.repository.util.EventDocuments;
 import io.openepcis.repository.util.RollingIndexUtil;
 import io.openepcis.service.api.UserDetailsExtractor;
+import io.quarkus.security.ForbiddenException;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
@@ -63,8 +64,10 @@ import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -305,58 +308,113 @@ public class QueryRepositoryImpl implements QueryRepository {
      */
     // Package-private so the test in this package can hold it to its promise directly.
     static void requireAllShards(final ShardStatistics shards, final String what) {
+        final Optional<QueryExecutionException> failed = shardFailure(shards, what);
+        if (failed.isPresent()) {
+            throw failed.get();
+        }
+    }
+
+    /** What {@link #requireAllShards} would throw, for a reactive chain that fails without throwing. */
+    static Optional<QueryExecutionException> shardFailure(final ShardStatistics shards, final String what) {
         if (shards == null || shards.failed() == 0) {
-            return;
+            return Optional.empty();
         }
         final String reason = shards.failures().isEmpty() || shards.failures().get(0).reason() == null
                 ? "no reason given"
                 : shards.failures().get(0).reason().reason();
-        throw new QueryExecutionException(String.format(
+        return Optional.of(new QueryExecutionException(String.format(
                 "%s could not be answered: %d of %d shards failed (%s)",
-                what, shards.failed(), shards.total(), reason));
+                what, shards.failed(), shards.total(), reason)));
     }
 
     private static final List<String> CAPTURE_JOB_FIELDS = List.of(CAPTURE_ID, RUNNING, SUCCESS, ERRORS, CREATED_AT, FINISHED_AT, CAPTURE_ERROR_BEHAVIOUR);
+    /** Read along with a job that is fetched by id, to tell whose it is: a get cannot filter. */
+    private static final List<String> CAPTURE_JOB_FIELDS_WITH_TENANT = Stream.concat(CAPTURE_JOB_FIELDS.stream(), Stream.of(DEFAULT_GROUP)).toList();
 
     /**
      * The capture job by its id. A client polls this right after capturing, so it reads by
      * document id first: a get is realtime, a search only sees the job after the next refresh,
-     * which on a search-idle shard took up to 30 s. The job lives in
-     * capture-job-[tenant]-[yyyy-MM] of its creation, so this month and the last one are asked.
-     * Older jobs, or a tenant the caller cannot name, fall back to the search over all indices.
+     * which on a search-idle shard took up to 30 s. The job lives in the index of the month it
+     * was created in (CaptureJobIndexLayout), so this month and the last one are asked. Older
+     * jobs, and jobs still in an index of the other layout, are found by the search.
+     *
+     * <p>Capture jobs of all tenants share an index. A get returns whatever has the id, so the
+     * job counts as found only when it is the caller's tenant's; the search filters by tenant.
      */
     @Override
     public Uni<CaptureJob> getCaptureJobFromCaptureID(String captureID) {
-        final List<String> indices;
-        try {
-            indices = captureJobIndices(configService.capture().job().index(), userDetailsExtractor.getDefaultGroup(securityIdentity), OffsetDateTime.now());
-        } catch (RuntimeException e) {
-            log.debug("no tenant for a realtime capture job read, searching instead: {}", e.getMessage());
-            return searchCaptureJob(captureID);
-        }
-        return Uni.createFrom().completionStage(() -> {
-            try {
-                return contextAwareClient.getAsyncClient().mget(m -> {
-                    m.sourceIncludes(CAPTURE_JOB_FIELDS);
-                    indices.forEach(index -> m.docs(d -> d.index(index).id(captureID)));
-                    return m;
-                }, CaptureJob.class);
-            } catch (IOException e) {
-                throw new QueryExecutionException(e.getMessage(), e);
-            }
-        }).map(response -> response.docs().stream()
-                .filter(MultiGetResponseItem::isResult)
-                .map(MultiGetResponseItem::result)
-                .filter(GetResult::found)
-                .map(GetResult::source)
+        final RepositoryConfiguration.Capture.Job config = configService.capture().job();
+        return captureJobTenant().chain(tenant -> {
+            final List<String> indices = config.indexLayout().recentIndices(config.index(), tenant, OffsetDateTime.now());
+            return Uni.createFrom().completionStage(() -> {
+                try {
+                    return contextAwareClient.getAsyncClient().mget(m -> {
+                        m.sourceIncludes(CAPTURE_JOB_FIELDS_WITH_TENANT);
+                        indices.forEach(index -> m.docs(d -> d.index(index).id(captureID)));
+                        return m;
+                    }, CaptureJobES.class);
+                } catch (IOException e) {
+                    return CompletableFuture.<MgetResponse<CaptureJobES>>failedStage(e);
+                }
+            }).plug(this::captureJobReadInTime)
+              .map(response -> ownCaptureJob(response.docs().stream()
+                    .filter(MultiGetResponseItem::isResult)
+                    .map(MultiGetResponseItem::result)
+                    .filter(GetResult::found)
+                    .map(GetResult::source), tenant))
+              .onFailure().recoverWithItem(e -> {
+                  // not the answer yet: the search below asks again and reports what is wrong
+                  log.debug("realtime capture job read failed, searching instead: {}", e.getMessage());
+                  return Optional.empty();
+              })
+              .chain(job -> job.isPresent() ? Uni.createFrom().item(job.get()) : searchCaptureJob(captureID, tenant));
+        });
+    }
+
+    /** The first of these stored jobs that belongs to the tenant, as the job the API answers with. */
+    static Optional<CaptureJob> ownCaptureJob(final Stream<CaptureJobES> stored, final String tenant) {
+        return stored
                 .filter(Objects::nonNull)
+                .filter(job -> tenant.equals(job.getDefaultGroup()))
                 .findFirst()
-                .orElse(null))
-          .onFailure().recoverWithItem(e -> {
-              log.debug("realtime capture job read failed, searching instead: {}", e.getMessage());
-              return null;
-          })
-          .chain(job -> job != null ? Uni.createFrom().item(job) : searchCaptureJob(captureID));
+                .map(job -> {
+                    final CaptureJob own = new CaptureJob(job.getCaptureID(), job.isRunning(), job.isSuccess(), job.getCreatedAt(), job.getCaptureErrorBehaviour(), job.getFinishedAt());
+                    own.setErrors(job.getErrors());
+                    return own;
+                });
+    }
+
+    /**
+     * The tenant whose capture jobs the caller reads. Without one there is nothing to read:
+     * the jobs of all tenants share an index, and no read goes unfiltered.
+     */
+    private Uni<String> captureJobTenant() {
+        final String tenant;
+        try {
+            tenant = userDetailsExtractor.getDefaultGroup(securityIdentity);
+        } catch (RuntimeException e) {
+            return Uni.createFrom().failure(e);
+        }
+        if (tenant == null || tenant.isBlank()) {
+            return Uni.createFrom().failure(new ForbiddenException("capture jobs are read per tenant, and the caller has none"));
+        }
+        return Uni.createFrom().item(tenant);
+    }
+
+    /** A capture job read the store does not answer in time fails as a busy store: 503 with Retry-After. */
+    private <T> Uni<T> captureJobReadInTime(final Uni<T> read) {
+        return read.ifNoItem().after(configService.capture().job().timeout())
+                .failWith(() -> new StoreBusyException(configService.epcis().storeBusyRetryAfter(), new TimeoutException("the capture job store did not answer in time")));
+    }
+
+    /** The jobs of this tenant: the filter of every search over the capture job indices. */
+    static Query captureJobsOf(final String tenant) {
+        return Query.of(q -> q.term(t -> t.field(DEFAULT_GROUP).value(FieldValue.of(tenant))));
+    }
+
+    /** The pattern of all capture job indices, of both layouts (CaptureJobIndexLayout). */
+    private String captureJobIndexPattern() {
+        return configService.capture().job().index() + "*";
     }
 
     private static final List<String> COMPLETION_FIELDS = List.of("type", EVENT_ID, "metadata.capturedBy");
@@ -394,39 +452,25 @@ public class QueryRepositoryImpl implements QueryRepository {
         });
     }
 
-    static List<String> captureJobIndices(final String prefix, final String tenant, final OffsetDateTime now) {
-        if (tenant == null || tenant.isBlank()) {
-            throw new IllegalStateException("no tenant");
-        }
-        return List.of(
-                RollingIndexUtil.getRollingIndexName(prefix, now, tenant),
-                RollingIndexUtil.getRollingIndexName(prefix, now.minusMonths(1), tenant));
-    }
-
-    private Uni<CaptureJob> searchCaptureJob(String captureID) {
-        final IdsQuery query = QueryBuilders.ids().values(captureID).build();
-        final SearchRequest.Builder searchRequestBuilder = new SearchRequest.Builder();
-        final List<String> includeFields = CAPTURE_JOB_FIELDS;
-        final List<String> excludeFields = new ArrayList<>();
+    private Uni<CaptureJob> searchCaptureJob(final String captureID, final String tenant) {
+        final SearchRequest searchRequest = new SearchRequest.Builder()
+                .index(captureJobIndexPattern())
+                .source(s -> s.filter(f -> f.includes(CAPTURE_JOB_FIELDS)))
+                .query(q -> q.bool(b -> b.filter(f -> f.ids(i -> i.values(captureID))).filter(captureJobsOf(tenant))))
+                .build();
         // SPI automatically injects JWT auth headers for default client
-        return Uni.createFrom().completionStage(managedExecutor.supplyAsync(() -> {
-            searchRequestBuilder.index(configService.capture().job().index() + "*");
-            searchRequestBuilder.source(s -> s.filter(f -> f.includes(includeFields).excludes(excludeFields)));
-            searchRequestBuilder.query(query.toQuery());
-            return searchRequestBuilder;
-        })).chain(builder -> {
+        return Uni.createFrom().completionStage(() -> {
             try {
-                return Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().search(searchRequestBuilder.build(), CaptureJob.class));
+                return contextAwareClient.getAsyncClient().search(searchRequest, CaptureJob.class);
             } catch (IOException e) {
-                return Uni.createFrom().failure(e);
+                return CompletableFuture.<SearchResponse<CaptureJob>>failedStage(e);
             }
-        }).map(response -> {
-            requireAllShards(response.shards(), "the capture job lookup");
-            if (response.hits().total().value() == 0) {
-                throw new ResourceNotFoundException(NO_CAPTURE_JOB_FOUND);
-            }
-            return response.hits().hits().stream().findFirst().get().source();
-        }).onFailure().recoverWithUni(throwable -> Uni.createFrom().failure(throwable));
+        }).plug(this::captureJobReadInTime)
+          .chain(response -> shardFailure(response.shards(), "the capture job lookup")
+                .<Uni<CaptureJob>>map(failed -> Uni.createFrom().failure(failed))
+                .orElseGet(() -> response.hits().hits().stream().map(Hit::source).filter(Objects::nonNull).findFirst()
+                        .map(job -> Uni.createFrom().item(job))
+                        .orElseGet(() -> Uni.createFrom().failure(new ResourceNotFoundException(NO_CAPTURE_JOB_FOUND)))));
     }
 
     /**
@@ -912,43 +956,56 @@ public class QueryRepositoryImpl implements QueryRepository {
         }
     }
 
+    /**
+     * Ends a capture job with these errors. Only the fields that change are sent: a partial
+     * document built from a CaptureJobES carried a null for every other field, which erased the
+     * job's captureID, createdAt and metadata, and with the metadata its tenant.
+     */
     @Override
     public void updateCaptureBehaviour(String captureID, boolean running, boolean success, List<InvalidEPCISEventInfo> errors, ZonedDateTime docCreationDate, String defaultGroup) {
-        final CaptureJobES captureJob = new CaptureJobES();
-        captureJob.setRunning(running);
-        captureJob.setSuccess(success);
-        captureJob.setErrors(errors);
-        captureJob.setFinishedAt(OffsetDateTime.now());
-        captureJob.populateDuration();
-        try {
-            Uni.createFrom().completionStage(contextAwareClient.getAsyncClient().update(u -> u.index(RollingIndexUtil.getRollingIndexName(configService.capture().job().index(), docCreationDate, defaultGroup)).id(captureID).doc(captureJob), CaptureJob.class)).onFailure().recoverWithUni(throwable -> Uni.createFrom().failure(throwable)).subscribe().with(item -> log.info("capture behaviour for captureID: {} is updated", captureID), throwable -> {
-                log.error("error while updating capture behaviour", throwable);
-                throw new QueryExecutionException("error while updating capture behaviour", throwable);
-            });
-        } catch (Exception e) {
-            log.error("error while updating capture behaviour", e);
-            throw new QueryExecutionException("error while updating capture behaviour", e);
-        }
+        final Map<String, Object> captureJob = new LinkedHashMap<>();
+        captureJob.put(RUNNING, running);
+        captureJob.put(SUCCESS, success);
+        captureJob.put(ERRORS, errors);
+        captureJob.put(FINISHED_AT, OffsetDateTime.now());
+        final RepositoryConfiguration.Capture.Job config = configService.capture().job();
+        final String index = config.indexLayout().indexName(config.index(), docCreationDate.toOffsetDateTime(), defaultGroup);
+        Uni.createFrom().completionStage(() -> {
+            try {
+                return contextAwareClient.getAsyncClient().update(u -> u.index(index).id(captureID).doc(captureJob), CaptureJob.class);
+            } catch (IOException e) {
+                return CompletableFuture.<UpdateResponse<CaptureJob>>failedStage(e);
+            }
+        }).ifNoItem().after(config.timeout()).fail()
+          .subscribe().with(item -> log.info("capture behaviour for captureID: {} is updated", captureID), throwable -> log.error("error while updating capture behaviour of captureID: {}", captureID, throwable));
     }
 
+    /**
+     * The caller's capture jobs, newest first. The search goes over the indices of both layouts
+     * (CaptureJobIndexLayout) and is filtered by the caller's tenant: the jobs of all tenants
+     * share an index.
+     */
     @Override
     public Uni<CaptureJobPageResult> getCaptureJobs(Integer perPage) {
-        final CaptureJobPageResult captureJobPageResult = new CaptureJobPageResult();
-        final PitPaginationProvider.Context pitContext = pitPaginationProvider.createContext(Optional.of(perPage), configService.capture().job().index() + "*");
-        try {
+        return captureJobTenant().chain(tenant -> {
+            final CaptureJobPageResult captureJobPageResult = new CaptureJobPageResult();
+            final PitPaginationProvider.Context pitContext;
+            try {
+                pitContext = pitPaginationProvider.createContext(Optional.of(perPage), captureJobIndexPattern());
+            } catch (RuntimeException e) {
+                return Uni.createFrom().failure(e);
+            }
             return pitContext.newSearchRequest().chain(searchRequestBuilder -> {
-                searchRequestBuilder.query(QueryBuilders.matchAll().build().toQuery()).sort(SortOptions.of(b -> b.field(FieldSort.of(f -> f.field("createdAt").order(SortOrder.Desc)))));
+                searchRequestBuilder.query(captureJobsOf(tenant)).sort(SortOptions.of(b -> b.field(FieldSort.of(f -> f.field("createdAt").order(SortOrder.Desc)))));
                 return getUniSearchResponse(pitContext, CAPTURE_ID, CaptureJob.class);
             }).chain(searchResponse -> pitContext.applyPaginationSupport(searchResponse, captureJobPageResult, CaptureJob.class)).map(searchResponse -> {
                 captureJobPageResult.setCaptureJobs(searchResponse.hits().hits().stream().map(Hit::source).map(CaptureJob::of).toList());
                 return captureJobPageResult;
             });
-        } catch (Exception e) {
-            log.error(ERROR_WHILE_FETCHING_RESOURCE, e);
-            return Uni.createFrom().failure(new ImplementationException(ERROR_WHILE_FETCHING_RESOURCE, e));
-        }
+        }).plug(this::captureJobReadInTime);
     }
 
+    /** The next page of {@link #getCaptureJobs(Integer)}; the token carries its query, tenant filter included. */
     @Override
     public Uni<CaptureJobPageResult> getCaptureJobs(String nextPageToken, Optional<Integer> perPage) {
         if (perPage != null && perPage.isPresent() && perPage.get() > configService.epcis().perPageMax()) {
@@ -959,7 +1016,7 @@ public class QueryRepositoryImpl implements QueryRepository {
             return getHitsFromNextPageToken(nextPageToken, perPage, captureJobPageResult, CaptureJob.class).map(searchHits -> {
                 captureJobPageResult.setCaptureJobs(searchHits.stream().map(Hit::source).map(CaptureJob::of).toList());
                 return captureJobPageResult;
-            });
+            }).plug(this::captureJobReadInTime);
         } catch (ResourceNotFoundException e) {
             log.info(e.getMessage());
             throw new ResourceNotFoundException(e.getMessage());

@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import org.apache.hc.core5.http.HttpHost;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -166,13 +165,5 @@ class CaptureSearchableOnWriteTest {
         assertEquals(1L, found,
                 "a multi get is realtime and tolerates a month index that does not exist; "
                         + "the status a client polls right after capturing depends on both");
-    }
-
-    @Test
-    @DisplayName("the capture job is looked up in this month's and last month's index of the tenant")
-    void captureJobIndices() {
-        assertEquals(List.of("capture-job-acme-2026-01", "capture-job-acme-2025-12"),
-                QueryRepositoryImpl.captureJobIndices("capture-job", "acme",
-                        java.time.OffsetDateTime.parse("2026-01-03T10:00:00Z")));
     }
 }
