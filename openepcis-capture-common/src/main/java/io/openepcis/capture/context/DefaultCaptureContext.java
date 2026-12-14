@@ -88,8 +88,8 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
   }
 
   @Override
-  public void acceptErrorDeclarationEvent(ObjectNode node) {
-    delegation.getEventNodeMessageDelegate().accept(this, node);
+  public void acceptErrorDeclarationEvent(int eventIndex, ObjectNode node) {
+    delegation.getEventNodeMessageDelegate().accept(this, node, eventIndex);
   }
 
   @Override
@@ -122,7 +122,7 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
     eventCountEmitter.send(getCaptureID(), eventCountMessage);
     ConcurrentHashMap<Integer, ObjectNode> errorDeclarationEvents = getErrorCorrectionMap().get();
     if (CollectionUtils.isNotEmpty(errorDeclarationEvents.values())) {
-      errorDeclarationEvents.forEach((eventCount, event) -> acceptErrorDeclarationEvent(event));
+      errorDeclarationEvents.forEach(this::acceptErrorDeclarationEvent);
     } else {
       finishedAt.set(OffsetDateTime.now());
     }
@@ -140,9 +140,13 @@ public class DefaultCaptureContext extends DefaultEPCISContext implements Consum
    */
   @Override
   public Uni<DocumentCaptureMessage> toDocumentCapturedMessage(final ObjectNode node, final String traceId, final String spanId) {
+    return toDocumentCapturedMessage(node, getEventCount().get(), traceId, spanId);
+  }
+
+  @Override
+  public Uni<DocumentCaptureMessage> toDocumentCapturedMessage(final ObjectNode node, final int eventIndex, final String traceId, final String spanId) {
     // Prepare common message attributes
     final String captureId = getCaptureID();
-    final int eventIndex = getEventCount().get();
     final String documentWrappedEPCISEvent = EPCISEventObjectNodeUtil.wrapEventIntoEPCISDocument(node, getEpcisDocumentRef().get().deepCopy()).toString();
     // Check if each event in EPCISDocument exceeds size threshold of 4kb in UTF-8 encoding
     final byte[] eventBytes = documentWrappedEPCISEvent.getBytes(StandardCharsets.UTF_8);
