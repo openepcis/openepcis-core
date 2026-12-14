@@ -36,10 +36,10 @@ import io.openepcis.model.epcis.exception.ExceptionMessages;
 import io.openepcis.opentelemetry.logging.OpenEPCISLogger;
 import io.openepcis.repository.api.QueryRepository;
 import io.openepcis.repository.model.CapturedByES;
+import io.openepcis.repository.util.EventConvertor;
 import io.openepcis.repository.util.JSONUtil;
 import io.openepcis.service.util.Constants;
 import io.openepcis.service.util.EventPredicates;
-import io.openepcis.service.util.UserExtensionExtractor;
 import io.openepcis.validation.service.JsonSchemaValidator;
 import io.openepcis.validation.service.SensorEventValidator;
 import io.openepcis.validation.service.ValidationMessageFormatter;
@@ -360,25 +360,72 @@ public class EPCISEventValidationService {
         .item(invalidEventsInfo)
         .map(
             invalidEPCISEventInfos -> {
-              try {
-                UserExtensionExtractor.getUserExtensions(
-                    eventNode, "", contextAsMap, new HashSet<>());
-              } catch (Exception e) {
+              final Optional<String> unresolvable =
+                  whyExtensionNamespacesFail(eventNode, contextAsMap);
+              if (unresolvable.isPresent()) {
                 log.error(
                     "ERROR occurred while validating the user extensions captureID : {} error: {}",
                     captureID,
-                    e.getMessage());
+                    unresolvable.get());
                 invalidEventCounter.increment();
                 invalidEventsInfo.add(
                     new InvalidEPCISEventInfo(
                         CommonConstants.CAPTURE_VALIDATION_EXCEPTION,
                         CommonConstants.VALIDATION_FAILED,
                         400,
-                        e.getMessage(),
+                        unresolvable.get(),
                         List.of(eventIndex)));
               }
               return invalidEPCISEventInfos;
             });
+  }
+
+  /**
+   * Why an extension field of the event cannot be stored, if one cannot: its namespace prefix is
+   * defined neither in the document's @context nor among the EPCIS default namespaces. Storing
+   * resolves every extension field, at any depth and under readPoint, bizLocation, ILMD, sensor
+   * elements and error declarations alike; this looked at the event's own top-level fields only, so
+   * a nested one passed validation and failed only when stored.
+   */
+  static Optional<String> whyExtensionNamespacesFail(
+      final JsonNode node, final Map<String, Object> contextAsMap) {
+    return whyExtensionNamespacesFail(
+        node, contextAsMap == null ? Map.of() : contextAsMap, "");
+  }
+
+  private static Optional<String> whyExtensionNamespacesFail(
+      final JsonNode node, final Map<String, Object> contextAsMap, final String path) {
+    if (node.isArray()) {
+      for (int i = 0; i < node.size(); i++) {
+        final Optional<String> why =
+            whyExtensionNamespacesFail(node.get(i), contextAsMap, path + "[" + i + "]");
+        if (why.isPresent()) {
+          return why;
+        }
+      }
+    } else if (node.isObject()) {
+      for (final Map.Entry<String, JsonNode> field : node.properties()) {
+        final String name = field.getKey();
+        final String fieldPath = path.isEmpty() ? name : path + "." + name;
+        if (name.contains(Constants.JSON_LD_USER_EXTENSION_FIELD_SEPARATOR)) {
+          try {
+            // the part of the name storing resolves (UserExtensionExtractor, EventConvertor)
+            EventConvertor.getExpandedKeyForUserExtension(
+                contextAsMap,
+                name.substring(name.lastIndexOf('.') + 1)
+                    .split(Constants.JSON_LD_USER_EXTENSION_FIELD_SEPARATOR));
+          } catch (CaptureValidationException e) {
+            return Optional.of("Extension field " + fieldPath + ": " + e.getMessage());
+          }
+        }
+        final Optional<String> why =
+            whyExtensionNamespacesFail(field.getValue(), contextAsMap, fieldPath);
+        if (why.isPresent()) {
+          return why;
+        }
+      }
+    }
+    return Optional.empty();
   }
 
   public Uni<List<InvalidEPCISEventInfo>> validateEventAgainstCustomValidations(

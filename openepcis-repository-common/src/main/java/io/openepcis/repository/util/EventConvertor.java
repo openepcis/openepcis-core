@@ -206,7 +206,9 @@ public class EventConvertor {
           : namespace.concat("/").concat(field[1]);
     } else {
       throw new CaptureValidationException(
-          ExceptionMessages.EXPANDED_JSONLD_DOCUMENT_DOESN_T_CONTAIN_VALID_NAMESPACE);
+          String.format(
+              "The namespace prefix '%s' of '%s' is not defined in the @context of the document",
+              field[0], String.join(":", field)));
     }
   }
 
