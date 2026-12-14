@@ -370,31 +370,28 @@ public class EPCISEventPersistenceService {
       final ObjectNode individualEvent,
       final Map<String, Object> contextAsMap,
       final Set<UserExtensionField> newUserExtensionFields,
-      final List<InvalidEPCISEventInfo> invalidEventsInfo)
-      throws ValidationException {
-
-    // Get user extensions
-    Map<String, Object> userExtensions =
-        UserExtensionExtractor.getUserExtensions(
-            individualEvent, "", contextAsMap, newUserExtensionFields);
-    e.setUserExtensions(userExtensions);
-
-    // Get inner user extensions
-    userExtensions =
-        UserExtensionExtractor.getInnerUserExtensions(
-            e.getUserExtensions(),
-            individualEvent,
-            new HashMap<>(),
-            "",
-            contextAsMap,
-            newUserExtensionFields);
-    e.setInnerUserExtensions(userExtensions);
+      final List<InvalidEPCISEventInfo> invalidEventsInfo) {
 
     // To set the index of the invalid events if any exceptions occur during the userExtensions/ILMD
     // extractions from the event
     final List<Integer> invalidIndexes = new ArrayList<>();
 
+    // The event's own extensions are extracted under the same handling as the others. Outside it,
+    // a nested extension field with an undefined namespace prefix threw out of the persistence
+    // chain without an entry for the event, and the capture job found the event missing later.
     try {
+      e.setUserExtensions(
+          UserExtensionExtractor.getUserExtensions(
+              individualEvent, "", contextAsMap, newUserExtensionFields));
+      e.setInnerUserExtensions(
+          UserExtensionExtractor.getInnerUserExtensions(
+              e.getUserExtensions(),
+              individualEvent,
+              new HashMap<>(),
+              "",
+              contextAsMap,
+              newUserExtensionFields));
+
       if (EventPredicates.HAS_READ_POINT.test(individualEvent)) {
         UserExtensionExtractor.extractUserExtensionFromReadPoint(
             individualEvent, e, contextAsMap, newUserExtensionFields);
