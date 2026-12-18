@@ -88,8 +88,9 @@ public class CaptureXMLEventService extends CaptureJSONEventService {
       final String storagePath = storageService.getStoragePath(ctx, cloudStorageConfig);
       final Map<String, String> tags = storageService.createCaptureTags(ctx);
       tags.put(CommonConstants.DOCUMENT_TYPE, Constants.EPCIS_DOCUMENT);
-      storageService.documentUpload(storagePath, ctx.getCaptureID(), ctx.getContentType(), ctx.getContentLength(), tags, new ByteArrayInputStream(documentBytes));
-      return super.captureSingleEventFromJSON(ctx.getGs1Extensions().get(), ctx.getMetadata().get(), ctx.getCaptureID(), storagePath, IOUtils.toString(getEPCISDocumentASJson(new ByteArrayInputStream(documentBytes)), StandardCharsets.UTF_8), ctx.getDefaultGroup());
+      final String eventJson = IOUtils.toString(getEPCISDocumentASJson(new ByteArrayInputStream(documentBytes)), StandardCharsets.UTF_8);
+      return storageService.documentUpload(storagePath, ctx.getCaptureID(), ctx.getContentType(), ctx.getContentLength(), tags, new ByteArrayInputStream(documentBytes))
+          .chain(stored -> super.captureSingleEventFromJSON(ctx.getGs1Extensions().get(), ctx.getMetadata().get(), ctx.getCaptureID(), storagePath, eventJson, ctx.getDefaultGroup()));
     } catch (IOException e) {
       return Uni.createFrom().failure(e);
     }
