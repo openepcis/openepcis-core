@@ -29,8 +29,10 @@ import org.apache.commons.io.IOUtils;
 import org.eclipse.microprofile.context.ManagedExecutor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.*;
 import java.util.Map;
 import java.util.Optional;
@@ -84,35 +86,19 @@ public class LocalStorageServiceImpl implements StorageService {
 
   @Override
   public Uni<CloudStorageResult> documentUpload(final String storagePath, final String captureId, final String contentType, final Optional<Long> contentLength, final Map<String, String> tags, final InputStream inputStream) {
-    Uni.createFrom().completionStage(managedExecutor.supplyAsync(() -> {
+    return Uni.createFrom().item(() -> {
+      final Path targetPath = baseStorageDir.resolve(storagePath);
       try {
-        final Path targetPath = baseStorageDir.resolve(storagePath);
         Files.createDirectories(targetPath.getParent());
         try (OutputStream out = new FileOutputStream(targetPath.toFile())) {
           inputStream.transferTo(out);
         }
-        Log.infof("Document saved locally for captureID=%s at %s", captureId, targetPath);
-        return CloudStorageResult.builder().bucketName(baseStorageDir.toString()).storageKey(storagePath).eTag(UUID.randomUUID().toString()).versionId("").build();
-      } catch (Exception e) {
-        throw new RuntimeException("Error writing file to local storage for captureID=" + captureId, e);
+      } catch (IOException e) {
+        throw new UncheckedIOException("Error writing file to local storage for captureID=" + captureId, e);
       }
-    }));
-    return Uni.createFrom().item(() -> {
-      final Path targetPath = baseStorageDir.resolve(storagePath);
-      managedExecutor.supplyAsync(() -> {
-        try {
-          Files.createDirectories(targetPath.getParent());
-          try (OutputStream out = new FileOutputStream(targetPath.toFile())) {
-            inputStream.transferTo(out);
-          }
-        } catch (Exception e) {
-          throw new RuntimeException("Error consuming input stream for captureID=" + captureId, e);
-        }
-        return null;
-      });
-      Log.debug(String.format("Document saved locally for captureID=%s at %s", captureId, targetPath));
+      Log.debugf("Document saved locally for captureID=%s at %s", captureId, targetPath);
       return CloudStorageResult.builder().bucketName(baseStorageDir.toString()).storageKey(storagePath).eTag(UUID.randomUUID().toString()).versionId("").build();
-    });
+    }).runSubscriptionOn(managedExecutor);
   }
 
   @Override

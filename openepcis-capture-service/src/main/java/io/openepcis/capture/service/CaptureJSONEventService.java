@@ -243,8 +243,8 @@ public class CaptureJSONEventService implements CaptureEventService {
     final String storageKey = storageService.getStoragePath(ctx, cloudStorageConfig);
     final Map<String, String> tags = storageService.createCaptureTags(ctx);
     tags.put(CommonConstants.DOCUMENT_TYPE, Constants.EPCIS_DOCUMENT);
-    storageService.documentUpload(storageKey, ctx.getCaptureID(), ctx.getContentType(), ctx.getContentLength(), tags, new ByteArrayInputStream(documentBytes));
-    return captureSingleEventFromJSON(ctx.getGs1Extensions().get(), ctx.getMetadata().get(), ctx.getCaptureID(), storageKey, captureString, ctx.getDefaultGroup());
+    return storageService.documentUpload(storageKey, ctx.getCaptureID(), ctx.getContentType(), ctx.getContentLength(), tags, new ByteArrayInputStream(documentBytes))
+        .chain(stored -> captureSingleEventFromJSON(ctx.getGs1Extensions().get(), ctx.getMetadata().get(), ctx.getCaptureID(), storageKey, captureString, ctx.getDefaultGroup()));
   }
 
   protected Uni<EPCISEvent> captureSingleEventFromJSON(Optional<String> gs1Extensions, Map<String, Object> metadata, String captureID, String storageKey, String eventJsonString, String defaultGroup) {
