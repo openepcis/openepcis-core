@@ -28,6 +28,7 @@ import jakarta.inject.Inject;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.IntSupplier;
 
 /**
  * Delegates EPCIS event to message queue for validation and persistence
@@ -43,6 +44,19 @@ public class EventNodeMessageDelegate implements BiConsumer<CaptureContext, Obje
 
   @Override
   public void accept(CaptureContext context, ObjectNode event) {
+    send(context, event, () -> context.getEventCount().incrementAndGet());
+  }
+
+  /**
+   * Sends an error declaration that was held back until the end of the document. Its position
+   * was counted when it was read, so it keeps that one: it becomes the event's sequenceInEPCISDoc
+   * and the position a refusal is reported at.
+   */
+  public void accept(CaptureContext context, ObjectNode event, int eventIndex) {
+    send(context, event, () -> eventIndex);
+  }
+
+  private void send(CaptureContext context, ObjectNode event, IntSupplier eventIndex) {
     if (context.getEpcisDocumentRef().get() == null) {
       // Document header not yet processed - skip this event
       // The new ObjectNodePublisher handles early-eventList via retry mechanism
@@ -65,8 +79,8 @@ public class EventNodeMessageDelegate implements BiConsumer<CaptureContext, Obje
         }
       });
       if (context.getFinishedAt().get() == null) {
-        context.getEventCount().incrementAndGet();
-        context.toDocumentCapturedMessage(event, Span.current().getSpanContext().getTraceId(), Span.current().getSpanContext().getSpanId()).subscribe().with(documentCaptureMessage -> {
+        final int index = eventIndex.getAsInt();
+        context.toDocumentCapturedMessage(event, index, Span.current().getSpanContext().getTraceId(), Span.current().getSpanContext().getSpanId()).subscribe().with(documentCaptureMessage -> {
           Log.debug("Received DocumentCaptureMessage successfully after upload or string from DefaultCaptureContext");
           log.debug("message sent to document consumers");
           documentCaptureMessageEmitter.send(context.getCaptureID(), documentCaptureMessage);

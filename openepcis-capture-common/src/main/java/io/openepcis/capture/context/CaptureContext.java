@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public interface CaptureContext extends EPCISContext {
   void accept(ObjectNode node);
 
-  void acceptErrorDeclarationEvent(ObjectNode node);
+  void acceptErrorDeclarationEvent(int eventIndex, ObjectNode node);
 
   boolean isProceed();
 
@@ -43,6 +43,9 @@ public interface CaptureContext extends EPCISContext {
 
   Uni<DocumentCaptureMessage> toDocumentCapturedMessage(
       ObjectNode node, String traceId, String spanId);
+
+  Uni<DocumentCaptureMessage> toDocumentCapturedMessage(
+      ObjectNode node, int eventIndex, String traceId, String spanId);
 
   void updateFromCaptureJobStatusMessage(CaptureJobStatusMessage m);
 
