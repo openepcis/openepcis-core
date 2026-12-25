@@ -18,6 +18,7 @@ package io.openepcis.repository.opensearch.configuration;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openepcis.repository.opensearch.OpenSearchConfig;
+import io.openepcis.repository.util.EventIndexPeriod;
 import io.openepcis.repository.util.RollingIndexUtil;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.opensearch.client.json.JsonData;
@@ -28,6 +29,8 @@ import org.opensearch.client.opensearch.ingest.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 @ApplicationScoped
@@ -66,6 +69,8 @@ public class OpenSearchInitializer {
     private final OpenSearchClient superUserClient;
     private final ObjectMapper mapper;
     private final OpenSearchConfig openSearchConfig;
+    private final String eventIndexPrefix;
+    private final EventIndexPeriod eventIndexPeriod;
     private final String[] indicesNames = new String[] {"user-extension-fields", "user-extension-schema"};
     private final Map<String, String> templateNames = Map.of("capture-job-template", "capture-job", "epcis-event-template", "epcis-event", "epc-template", "epc", "epcis-query-template", "epcis-query", "epcis-subscription-template", "epcis-subscription", "epcis-percolator-queries-template", "epcis-percolator-queries");
 
@@ -270,9 +275,22 @@ public class OpenSearchInitializer {
         }
     }
 
+    /**
+     * Name of the index created next to a template at start. The event index follows
+     * {@code repository.epcis.event.index-period}: with {@code year} it is {@code epcis-event-<yyyy>}.
+     * A monthly event index created here on a yearly layout is an open index of another period,
+     * which {@code EventIndexLayoutCheck} refuses at the next start. Every other index stays monthly.
+     */
+    static String templateIndexName(final String indexName, final String eventIndexPrefix, final EventIndexPeriod eventIndexPeriod, final OffsetDateTime now) {
+        if (eventIndexPeriod != null && indexName.equals(eventIndexPrefix)) {
+            return eventIndexPeriod.indexName(eventIndexPrefix, now);
+        }
+        return RollingIndexUtil.getRollingIndexName(indexName, now.toLocalDateTime());
+    }
+
     private void createTemplateIndex(String indexName) {
         try {
-            final String index = RollingIndexUtil.getRollingIndexName(indexName, LocalDateTime.now());
+            final String index = templateIndexName(indexName, eventIndexPrefix, eventIndexPeriod, OffsetDateTime.now(ZoneOffset.UTC));
             if (missingIndex(index)) {
                 CreateIndexRequest createIndexRequest = CreateIndexRequest.of(builder -> builder.index(index));
                 CreateIndexResponse createIndexResponse = superUserClient.indices().create(createIndexRequest);
@@ -419,8 +437,14 @@ public class OpenSearchInitializer {
     }
 
     public OpenSearchInitializer(OpenSearchClient superUserClient, ObjectMapper mapper, OpenSearchConfig openSearchConfig) {
+        this(superUserClient, mapper, openSearchConfig, "epcis-event", null);
+    }
+
+    public OpenSearchInitializer(OpenSearchClient superUserClient, ObjectMapper mapper, OpenSearchConfig openSearchConfig, String eventIndexPrefix, EventIndexPeriod eventIndexPeriod) {
         this.superUserClient = superUserClient;
         this.mapper = mapper;
         this.openSearchConfig = openSearchConfig;
+        this.eventIndexPrefix = eventIndexPrefix;
+        this.eventIndexPeriod = eventIndexPeriod;
     }
 }

@@ -16,6 +16,7 @@
 package io.openepcis.repository.opensearch;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openepcis.repository.config.RepositoryConfiguration;
 import io.openepcis.repository.opensearch.configuration.OpenSearchInitializer;
 import io.quarkiverse.opensearch.OpenSearchClientName;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -36,9 +37,16 @@ public class OpenSearchProducer {
 
   @Inject OpenSearchConfig openSearchConfig;
 
+  @Inject RepositoryConfiguration repositoryConfiguration;
+
   @Produces
   @Singleton
   public OpenSearchInitializer produceOpensearchInitializer() {
-    return new OpenSearchInitializer(superUserClient, objectMapper, openSearchConfig);
+    return new OpenSearchInitializer(
+        superUserClient,
+        objectMapper,
+        openSearchConfig,
+        repositoryConfiguration.epcis().event().index(),
+        repositoryConfiguration.epcis().event().indexPeriod());
   }
 }
