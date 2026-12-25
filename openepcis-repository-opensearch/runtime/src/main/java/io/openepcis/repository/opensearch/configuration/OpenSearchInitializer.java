@@ -197,6 +197,24 @@ public class OpenSearchInitializer {
         }
     }
 
+    /**
+     * Index settings of a template: shard and replica counts from the deployment where it
+     * sets them, otherwise from the template file, and the template's default pipeline.
+     */
+    static IndexSettings templateIndexSettings(final JsonNode settingsNode,
+            final Optional<Integer> numberOfShards, final Optional<Integer> numberOfReplicas) {
+        return IndexSettings.of(builder -> {
+            builder.numberOfShards(numberOfShards.orElseGet(() -> settingsNode.get(NUMBER_OF_SHARDS).asInt()))
+                    .numberOfReplicas(numberOfReplicas.orElseGet(() -> settingsNode.get(NUMBER_OF_REPLICAS).asInt()));
+            // Set defaultPipeline only if it exists in settingsNode
+            final JsonNode defaultPipelineNode = settingsNode.get(DEFAULT_PIPELINE);
+            if (Objects.nonNull(defaultPipelineNode)) {
+                builder.defaultPipeline(defaultPipelineNode.asText());
+            }
+            return builder;
+        });
+    }
+
     private void createTemplate(String templateName, String templatePath, String indexName) {
         try {
             // Read the template JSON file
@@ -218,16 +236,8 @@ public class OpenSearchInitializer {
             JsonNode aliasesNode = templateNode.get(ALIASES);
             String aliasesKey = aliasesNode.fieldNames().next();
             //Prepare settings
-            final IndexSettings indexSettings = IndexSettings.of(builder -> {
-                builder.numberOfShards(settingsNode.get(NUMBER_OF_SHARDS).asInt())
-                        .numberOfReplicas(openSearchConfig.templates().numberOfReplicas().orElseGet(() -> settingsNode.get(NUMBER_OF_REPLICAS).asInt()));
-                // Set defaultPipeline only if it exists in settingsNode
-                final JsonNode defaultPipelineNode = settingsNode.get(DEFAULT_PIPELINE);
-                if (Objects.nonNull(defaultPipelineNode)) {
-                    builder.defaultPipeline(defaultPipelineNode.asText());
-                }
-                return builder;
-            });
+            final IndexSettings indexSettings = templateIndexSettings(settingsNode,
+                    openSearchConfig.templates().numberOfShards(), openSearchConfig.templates().numberOfReplicas());
             // Extracting dynamic templates
             String matchMappingType = getDynamicTemplateValue(templateNode);
             final DynamicTemplate dynamicTemplate = DynamicTemplate.of(builder -> builder.matchMappingType(matchMappingType).mapping(Property.of(propBuilder -> propBuilder.keyword(KeywordProperty.of(keywordBuilder -> keywordBuilder)))));

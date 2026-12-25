@@ -6,6 +6,12 @@ platform release.
 
 ## [Unreleased]
 
+### Added
+- `opensearch.templates.number-of-shards`: primary shard count for the indices the repository's
+  templates create (capture-job, epc, epcis-event, epcis-query, epcis-subscription,
+  epcis-percolator-queries). Absent, each template keeps its own count; existing indices are
+  not changed.
+
 ## [0.9.7] - 2026-12-15
 
 EPCIS 2.0.1 conformance of capture and query, streamed capture bodies and capture jobs that
