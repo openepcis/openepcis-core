@@ -85,6 +85,20 @@ public interface OpenSearchConfig {
          * stands, which is what a real multi-node deployment wants.
          */
         Optional<Integer> numberOfReplicas();
+
+        /**
+         * Primary shard count for the indices these templates create, when the
+         * deployment wants one other than the template's own.
+         *
+         * <p>Several templates ship with five primaries, sized for a large event store.
+         * Most of their indices are monthly and small, often a few kilobytes, and each
+         * index costs heap and cluster state per shard whatever its size: on one
+         * production cluster the five-primary indices made up about 600 of 1,540 shards
+         * for well under 100 MB of data. Absent, the template's own value stands. It
+         * applies to indices created after the template is written; existing indices
+         * keep their shards.
+         */
+        Optional<Integer> numberOfShards();
     }
 
     interface Indices {
